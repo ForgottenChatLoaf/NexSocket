@@ -1,6 +1,7 @@
 /**
  * NexSocket Browser Remembered Device Storage
- * Stores non-sensitive device identity and addressing metadata in localStorage.
+ * Distinguishes ESP32 hardware identity (deviceId, e.g. NXS-B697) from
+ * Web Bluetooth's browser-generated identifier (bleDeviceId).
  * Wi-Fi credentials are NEVER stored in the browser.
  */
 (function (global) {
@@ -18,6 +19,7 @@
       }
       return {
         deviceId: parsed.deviceId,
+        bleDeviceId: parsed.bleDeviceId || '',
         deviceName: parsed.deviceName || 'NexSocket_01',
         lastIp: parsed.lastIp || '',
         hostname: parsed.hostname || '',
@@ -34,6 +36,7 @@
     }
     var record = {
       deviceId: String(device.deviceId),
+      bleDeviceId: String(device.bleDeviceId || ''),
       deviceName: String(device.deviceName || 'NexSocket_01'),
       lastIp: String(device.lastIp || ''),
       hostname: String(device.hostname || ''),

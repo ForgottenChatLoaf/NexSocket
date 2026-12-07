@@ -40,20 +40,20 @@
         </div>
         <div class="status-breakdown">
           <div class="status-row">
+            <span>Bluetooth</span>
+            <strong id="ble-status-text">Not Connected</strong>
+          </div>
+          <div class="status-row">
+            <span>Device</span>
+            <strong id="saved-device-status">Offline</strong>
+          </div>
+          <div class="status-row">
             <span>Device ID</span>
             <strong id="saved-device-id">--</strong>
           </div>
           <div class="status-row">
-            <span>Address</span>
-            <strong id="saved-device-address">--</strong>
-          </div>
-          <div class="status-row">
-            <span>Wi-Fi</span>
+            <span>Wi-Fi (Optional)</span>
             <strong id="wifi-status-text">Not Configured</strong>
-          </div>
-          <div class="status-row">
-            <span>Bluetooth</span>
-            <strong id="ble-status-text">Not Connected</strong>
           </div>
         </div>
       </div>
@@ -80,42 +80,13 @@
         <button type="button" id="btn-pair-device" class="pair-btn">
           Pair Device
         </button>
+        <button type="button" id="btn-optional-wifi" class="pair-btn pair-btn-outline" hidden>
+          Configure Wi-Fi (Optional)
+        </button>
         <button type="button" id="btn-forget-device" class="pair-btn pair-btn-outline" hidden>
           Forget Device
         </button>
       </div>
-
-      <form id="wifi-setup-form" class="wifi-form" hidden>
-        <div class="wifi-field">
-          <label for="wifi-ssid" class="wifi-label">Wi-Fi SSID</label>
-          <input
-            type="text"
-            id="wifi-ssid"
-            class="wifi-input"
-            placeholder="Enter Wi-Fi network name"
-            autocomplete="off"
-            required
-          />
-        </div>
-        <div class="wifi-field">
-          <label for="wifi-password" class="wifi-label">Wi-Fi Password</label>
-          <div class="password-wrap">
-            <input
-              type="password"
-              id="wifi-password"
-              class="wifi-input"
-              placeholder="Enter Wi-Fi password"
-              autocomplete="off"
-            />
-            <button type="button" id="btn-toggle-password" class="toggle-pw-btn" aria-pressed="false">
-              Show
-            </button>
-          </div>
-        </div>
-        <button type="submit" id="btn-wifi-submit" class="pair-btn pair-btn-secondary">
-          Save Wi-Fi to ESP32
-        </button>
-      </form>
 
       <a id="esp-local-link" class="esp-local-link" href="#" hidden>
         Open NexSocket on Local Wi-Fi
@@ -186,6 +157,125 @@
 
     <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
   </main>
+
+  <!-- Branded 3-Step Bluetooth Pairing Modal -->
+  <div id="pairing-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pairing-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-brand">
+          <img src="assets/brand/nexsocket-icon.svg" alt="NexSocket logo" class="modal-logo" width="32" height="32" />
+          <div>
+            <div class="modal-brand-name">Nex<span class="app-title-accent">Socket</span></div>
+            <div id="pairing-step-counter" class="modal-step-counter">Device Setup · Step 1 of 3</div>
+          </div>
+        </div>
+        <button type="button" id="btn-close-pairing" class="modal-close-btn" aria-label="Close setup">Close</button>
+      </div>
+
+      <ol class="stepper" aria-label="Setup Steps">
+        <li id="stepper-1" class="stepper-item is-active">01 / Find</li>
+        <li id="stepper-2" class="stepper-item">02 / Connect</li>
+        <li id="stepper-3" class="stepper-item">03 / Wi-Fi</li>
+      </ol>
+
+      <!-- STEP 1: Device Discovery -->
+      <section id="pairing-step-1" class="pairing-stage">
+        <div class="bt-icon-wrap" aria-hidden="true">
+          <svg class="bt-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"></polyline>
+          </svg>
+        </div>
+        <h2 id="pairing-modal-title" class="modal-title">Find Your Device</h2>
+        <p class="modal-desc">
+          Make sure your ESP32 is powered on, running NexSocket firmware, and nearby.
+        </p>
+
+        <button type="button" id="btn-search-devices" class="pair-btn pair-btn-secondary">
+          Search for Devices
+        </button>
+        <p class="modal-note">
+          Your browser will open its Bluetooth device selector after pressing this button.
+        </p>
+
+        <div id="pairing-step1-feedback" class="modal-feedback" hidden></div>
+
+        <div id="pairing-troubleshoot" class="troubleshoot-box" hidden>
+          <div class="troubleshoot-title">Device not appearing?</div>
+          <ul class="troubleshoot-list">
+            <li>Check that the ESP32 is powered on via USB.</li>
+            <li>Confirm NexSocket firmware was uploaded to the board.</li>
+            <li>Verify <code>[BLE] Advertising as NexSocket_01</code> in Serial Monitor.</li>
+            <li>Confirm advertised name <code>NexSocket_01</code> and service UUID <code>12345678-1234-5678-1234-56789abcdef0</code>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- STEP 2: Device Connection -->
+      <section id="pairing-step-2" class="pairing-stage" hidden>
+        <h2 class="modal-title">Connecting Device</h2>
+        <div class="selected-device-box">
+          <strong id="pairing-device-name" class="selected-device-name">NexSocket_01</strong>
+          <span class="selected-device-sub">ESP32 Development Board</span>
+        </div>
+
+        <ul class="progress-checklist">
+          <li class="progress-item">
+            <span>1. Bluetooth device selected</span>
+            <strong id="step2-selected-status" class="progress-pill">Done</strong>
+          </li>
+          <li class="progress-item">
+            <span>2. Establishing BLE connection</span>
+            <strong id="step2-gatt-status" class="progress-pill">Connecting</strong>
+          </li>
+          <li class="progress-item">
+            <span>3. Verifying outlet control service</span>
+            <strong id="step2-control-status" class="progress-pill">Pending</strong>
+          </li>
+        </ul>
+
+        <div id="pairing-step2-error" class="modal-feedback is-error" hidden></div>
+        <button type="button" id="btn-retry-pairing" class="pair-btn" hidden>
+          Try Again
+        </button>
+      </section>
+
+      <!-- STEP 3: Optional Wi-Fi Configuration -->
+      <section id="pairing-step-3" class="pairing-stage" hidden>
+        <h2 class="modal-title">Wi-Fi Setup (Optional)</h2>
+        <p id="step3-desc" class="modal-desc">
+          Bluetooth control is ready. You can optionally configure 2.4 GHz Wi-Fi or skip straight to outlet controls.
+        </p>
+
+        <form id="modal-wifi-form" class="wifi-form">
+          <div class="wifi-field">
+            <label for="modal-wifi-ssid" class="wifi-label">Wi-Fi SSID</label>
+            <input type="text" id="modal-wifi-ssid" class="wifi-input" placeholder="Enter Wi-Fi network name" autocomplete="off" required />
+          </div>
+          <div class="wifi-field">
+            <label for="modal-wifi-password" class="wifi-label">Wi-Fi Password</label>
+            <div class="password-wrap">
+              <input type="password" id="modal-wifi-password" class="wifi-input" placeholder="Enter Wi-Fi password" autocomplete="off" />
+              <button type="button" id="modal-btn-toggle-password" class="toggle-pw-btn" aria-pressed="false">Show</button>
+            </div>
+          </div>
+          <button type="submit" id="modal-btn-wifi-submit" class="pair-btn pair-btn-secondary">
+            Save Wi-Fi to ESP32
+          </button>
+        </form>
+
+        <div id="pairing-step3-feedback" class="modal-feedback" hidden></div>
+
+        <div id="modal-wifi-ready" class="wifi-ready-box" hidden>
+          <div class="wifi-ready-title">Wi-Fi Connected</div>
+          <div class="wifi-ready-ip">Assigned IP: <strong id="modal-assigned-ip">--</strong></div>
+        </div>
+
+        <button type="button" id="btn-pairing-done" class="pair-btn pair-btn-outline">
+          Control Outlets via Bluetooth
+        </button>
+      </section>
+    </div>
+  </div>
 
   <script src="device-storage.js"></script>
   <script src="ble-provisioning.js"></script>

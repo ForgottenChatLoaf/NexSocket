@@ -493,6 +493,288 @@ body {
   color: var(--color-error);
 }
 
+/* Custom 3-Step Pairing Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(11, 31, 58, 0.45);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 20px 14px;
+  overflow-y: auto;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 400px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--color-accent);
+  border-radius: var(--radius-card);
+  padding: 18px 16px 20px;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.modal-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-logo {
+  width: 32px;
+  height: 32px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.modal-brand-name {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  line-height: 1.15;
+}
+
+.modal-step-counter {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.modal-close-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background-color: var(--color-surface-secondary);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  list-style: none;
+  margin: 14px 0 18px;
+  padding: 0;
+}
+
+.stepper-item {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background-color: var(--color-off-bg);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+}
+
+.stepper-item.is-active {
+  background-color: var(--color-global-on-bg);
+  border-color: var(--color-global-on-border);
+  color: var(--color-brand);
+}
+
+.stepper-item.is-done {
+  background-color: var(--color-success-bg);
+  border-color: #86EFAC;
+  color: var(--color-success);
+}
+
+.pairing-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bt-icon-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background-color: var(--color-global-on-bg);
+  border: 1px solid var(--color-global-on-border);
+  color: var(--color-brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.bt-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  text-align: center;
+}
+
+.modal-desc {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.modal-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.modal-feedback {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.modal-feedback.is-error {
+  background-color: var(--color-error-bg);
+  border-color: #FECACA;
+  color: var(--color-error);
+}
+
+.troubleshoot-box {
+  padding: 12px;
+  border-radius: 8px;
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.troubleshoot-title {
+  font-weight: 700;
+  color: var(--color-primary);
+  margin-bottom: 6px;
+}
+
+.troubleshoot-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.troubleshoot-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  color: var(--color-primary);
+}
+
+.selected-device-box {
+  padding: 12px;
+  border-radius: 10px;
+  background-color: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.selected-device-name {
+  font-size: 1rem;
+  color: var(--color-primary);
+}
+
+.selected-device-sub {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.progress-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progress-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  font-size: 0.8125rem;
+  color: var(--color-text);
+}
+
+.progress-pill {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: var(--color-off-bg);
+  color: var(--color-off);
+}
+
+.progress-pill.is-done {
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.progress-pill.is-active {
+  background-color: var(--color-global-on-bg);
+  color: var(--color-brand);
+}
+
+.progress-pill.is-error {
+  background-color: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.wifi-ready-box {
+  padding: 14px;
+  border-radius: 10px;
+  background-color: var(--color-success-bg);
+  border: 1px solid #86EFAC;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.wifi-ready-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color-success);
+}
+
+.wifi-ready-ip {
+  font-size: 0.8125rem;
+  color: var(--color-text);
+}
+
 [hidden] {
   display: none !important;
 }
