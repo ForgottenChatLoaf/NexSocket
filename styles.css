@@ -1,0 +1,433 @@
+:root {
+  /* Recovered from public/assets/brand/nexsocket-logo.svg & nexsocket-icon.svg */
+  --brand-primary: #0b1f3a;
+  --brand-secondary: #2563eb;
+  --brand-accent: #22d3ee;
+
+  --bg-main: #f4f6fa;
+  --bg-card: #ffffff;
+  --bg-subtle: #f8fafc;
+
+  --text-primary: #0b1f3a;
+  --text-secondary: #475569;
+
+  --border-color: #dce3ee;
+  --border-active: #2563eb;
+
+  --success-bg: #dcfce7;
+  --success-border: #86efac;
+  --success-text: #166534;
+
+  --error-bg: #fef2f2;
+  --error-border: #fecaca;
+  --error-text: #b91c1c;
+
+  --radius-card: 12px;
+  --radius-control: 10px;
+  --btn-height: 52px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 20px 14px 32px;
+}
+
+.app {
+  width: 100%;
+  max-width: 400px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  padding: 20px 16px;
+}
+
+/* Header */
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.app-logo {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.app-brand-text {
+  min-width: 0;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--brand-primary);
+}
+
+.app-title-accent {
+  color: var(--brand-secondary);
+}
+
+.app-subtitle {
+  margin: 3px 0 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Device Connection Section */
+.connection-card {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  padding: 14px;
+  margin-bottom: 18px;
+}
+
+.connection-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.connection-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background-color: #e2e8f0;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.connection-badge.is-online {
+  background-color: var(--success-bg);
+  color: var(--success-text);
+}
+
+.connection-badge.is-progress {
+  background-color: #dbeafe;
+  color: #1e40af;
+}
+
+.connection-badge.is-error {
+  background-color: var(--error-bg);
+  color: var(--error-text);
+}
+
+.connection-detail {
+  margin: 8px 0 12px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.status-breakdown {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.status-row strong {
+  color: var(--text-primary);
+}
+
+.pair-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--brand-primary);
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.pair-btn:hover:not(:disabled) {
+  background-color: #132f57;
+}
+
+.pair-btn-secondary {
+  background-color: var(--brand-secondary);
+  border-color: var(--brand-secondary);
+}
+
+.pair-btn-secondary:hover:not(:disabled) {
+  background-color: #1d4ed8;
+}
+
+.pair-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wifi-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.wifi-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wifi-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.password-wrap {
+  display: flex;
+  gap: 6px;
+}
+
+.wifi-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.wifi-input:focus {
+  outline: 2px solid var(--brand-secondary);
+  outline-offset: 1px;
+}
+
+.toggle-pw-btn {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.esp-local-link {
+  display: block;
+  margin-top: 10px;
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 8px;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+/* Individual Outlet Cards */
+.section-heading {
+  margin: 0 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.outlet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.outlet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-subtle);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.outlet-card.is-on {
+  background-color: #eff6ff;
+  border-color: var(--border-active);
+}
+
+.outlet-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.outlet-name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.outlet-state-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background-color: #e2e8f0;
+  color: var(--text-secondary);
+}
+
+.outlet-card.is-on .outlet-state-pill {
+  background-color: var(--brand-secondary);
+  color: #ffffff;
+}
+
+.control-btn {
+  width: 100%;
+  min-height: var(--btn-height);
+  padding: 12px 16px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+  user-select: none;
+}
+
+.control-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.control-btn:focus-visible,
+.pair-btn:focus-visible,
+.toggle-pw-btn:focus-visible {
+  outline: 3px solid var(--brand-secondary);
+  outline-offset: 2px;
+}
+
+.control-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.outlet-toggle-btn {
+  background-color: var(--bg-card);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.outlet-card.is-on .outlet-toggle-btn {
+  background-color: var(--brand-secondary);
+  border-color: var(--brand-secondary);
+  color: #ffffff;
+}
+
+/* Global Controls */
+.global-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color);
+}
+
+.global-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.global-on {
+  background-color: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.global-on:hover:not(:disabled) {
+  background-color: #bbf7d0;
+}
+
+.global-off {
+  background-color: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.global-off:hover:not(:disabled) {
+  background-color: #fee2e2;
+}
+
+.status-message {
+  margin: 16px 0 0;
+  min-height: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.status-message.is-error {
+  color: var(--error-text);
+}
+
+[hidden] {
+  display: none !important;
+}

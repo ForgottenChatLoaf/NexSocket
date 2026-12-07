@@ -1,19 +1,158 @@
-﻿<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0E1117" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-    <title>NexSocket — Smart Outlet Control</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NexSocket – Smart Outlet Controller</title>
+  <link rel="icon" type="image/svg+xml" href="public/favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <img
+        src="public/assets/brand/nexsocket-icon.svg"
+        alt="NexSocket logo"
+        class="app-logo"
+        width="44"
+        height="44"
+      />
+      <div class="app-brand-text">
+        <h1 class="app-title">Nex<span class="app-title-accent">Socket</span></h1>
+        <p class="app-subtitle">Smart Outlet Controller</p>
+      </div>
+    </header>
+
+    <section class="connection-card" aria-label="Device Connection">
+      <div class="connection-header">
+        <span class="section-label">Device Connection</span>
+        <span id="connection-state" class="connection-badge">Not Connected</span>
+      </div>
+
+      <p id="connection-detail" class="connection-detail">
+        Connect your ESP32 to NexSocket
+      </p>
+
+      <div class="status-breakdown" aria-label="Connection Details">
+        <div class="status-row">
+          <span>Bluetooth</span>
+          <strong id="ble-status-text">Not Connected</strong>
+        </div>
+        <div class="status-row">
+          <span>Wi-Fi</span>
+          <strong id="wifi-status-text">Not Configured</strong>
+        </div>
+        <div class="status-row">
+          <span>Device</span>
+          <strong id="device-status-text">Offline</strong>
+        </div>
+      </div>
+
+      <button type="button" id="btn-pair-device" class="pair-btn">
+        Pair Device
+      </button>
+
+      <form id="wifi-setup-form" class="wifi-form" hidden>
+        <div class="wifi-field">
+          <label for="wifi-ssid" class="wifi-label">Wi-Fi SSID</label>
+          <input
+            type="text"
+            id="wifi-ssid"
+            class="wifi-input"
+            placeholder="Enter Wi-Fi network name"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <div class="wifi-field">
+          <label for="wifi-password" class="wifi-label">Wi-Fi Password</label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              id="wifi-password"
+              class="wifi-input"
+              placeholder="Enter Wi-Fi password"
+              autocomplete="off"
+            />
+            <button type="button" id="btn-toggle-password" class="toggle-pw-btn" aria-pressed="false">
+              Show
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="btn-wifi-submit" class="pair-btn pair-btn-secondary">
+          Save Wi-Fi to ESP32
+        </button>
+      </form>
+
+      <a id="esp-local-link" class="esp-local-link" href="#" hidden>
+        Open NexSocket on Local Wi-Fi
+      </a>
+    </section>
+
+    <section aria-label="Individual Outlet Controls">
+      <h2 class="section-heading">Outlet Controls</h2>
+      <div class="outlet-list">
+        <div id="outlet-1-card" class="outlet-card">
+          <div class="outlet-card-header">
+            <span class="outlet-name">Outlet 1</span>
+            <span id="outlet-1-badge" class="outlet-state-pill">OFF</span>
+          </div>
+          <button
+            type="button"
+            id="btn-outlet-1"
+            class="control-btn outlet-toggle-btn"
+            aria-pressed="false"
+            disabled
+          >
+            Turn On
+          </button>
+        </div>
+
+        <div id="outlet-2-card" class="outlet-card">
+          <div class="outlet-card-header">
+            <span class="outlet-name">Outlet 2</span>
+            <span id="outlet-2-badge" class="outlet-state-pill">OFF</span>
+          </div>
+          <button
+            type="button"
+            id="btn-outlet-2"
+            class="control-btn outlet-toggle-btn"
+            aria-pressed="false"
+            disabled
+          >
+            Turn On
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="global-section" aria-label="Global Controls">
+      <h2 class="section-heading">Global Controls</h2>
+      <div class="global-group">
+        <button
+          type="button"
+          id="btn-all-on"
+          class="control-btn global-btn global-on"
+          disabled
+        >
+          Turn All On
+        </button>
+        <button
+          type="button"
+          id="btn-all-off"
+          class="control-btn global-btn global-off"
+          disabled
+        >
+          Turn All Off
+        </button>
+      </div>
+    </section>
+
+    <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="ble-provisioning.js"></script>
+  <script src="wifi.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>
