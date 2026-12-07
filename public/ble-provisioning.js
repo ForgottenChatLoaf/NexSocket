@@ -1,5 +1,5 @@
 /**
- * NexSocket BLE Control & Optional Wi-Fi Provisioning Client
+ * NexSocket BLE Control, Auto-Reconnection, and Optional Wi-Fi Client
  * Primary transport: Phone browser -> BLE -> ESP32 -> GPIO outputs.
  */
 (function (global) {
@@ -20,6 +20,19 @@
     'ALL_OFF',
   ];
 
+  var EXPECTED_COMMAND_STATE = {
+    OUTLET1_ON: { outlet1: true },
+    OUTLET1_OFF: { outlet1: false },
+    OUTLET2_ON: { outlet2: true },
+    OUTLET2_OFF: { outlet2: false },
+    ALL_ON: { outlet1: true, outlet2: true },
+    ALL_OFF: { outlet1: false, outlet2: false },
+  };
+
+  var COMMAND_TIMEOUT_MS = 4000;
+  var MISSED_NOTIFY_READ_MS = 1500;
+  var BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000];
+
   var textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
   var textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
 
@@ -33,6 +46,14 @@
     } catch (e) {
       return null;
     }
+  }
+
+  function isValidOutletState(parsed) {
+    return Boolean(
+      parsed &&
+        typeof parsed.outlet1 === 'boolean' &&
+        typeof parsed.outlet2 === 'boolean'
+    );
   }
 
   /**
@@ -67,14 +88,6 @@
     };
   }
 
-  function isValidOutletState(parsed) {
-    return Boolean(
-      parsed &&
-        typeof parsed.outlet1 === 'boolean' &&
-        typeof parsed.outlet2 === 'boolean'
-    );
-  }
-
   function BleController() {
     this.device = null;
     this.server = null;
@@ -88,9 +101,23 @@
     this.onOutletState = null;
     this.onWifiStatus = null;
 
+    this._isConnecting = false;
+    this._commandInFlight = false;
+    this._pendingConfirm = null;
+    this._intentionalDisconnect = false;
+    this._reconnectAttempt = 0;
+    this._reconnectTimer = null;
+    this._pausedForVisibility = false;
+    this._expectedDeviceId = '';
+
     this._boundOutletNotify = this._handleOutletNotify.bind(this);
     this._boundWifiNotify = this._handleWifiNotify.bind(this);
     this._boundDisconnect = this._handleDisconnect.bind(this);
+    this._boundVisibility = this._handleVisibilityChange.bind(this);
+
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', this._boundVisibility);
+    }
   }
 
   BleController.prototype.checkCompatibility = function () {
@@ -134,101 +161,176 @@
     }
   };
 
-  BleController.prototype._connectDevice = async function (device) {
+  BleController.prototype._clearGattRefs = function () {
+    if (this.outletStateChar) {
+      try {
+        this.outletStateChar.removeEventListener('characteristicvaluechanged', this._boundOutletNotify);
+      } catch (e) {}
+    }
+    if (this.wifiStatusChar) {
+      try {
+        this.wifiStatusChar.removeEventListener('characteristicvaluechanged', this._boundWifiNotify);
+      } catch (e) {}
+    }
+    this.server = null;
+    this.outletCommandChar = null;
+    this.outletStateChar = null;
+    this.wifiConfigChar = null;
+    this.wifiStatusChar = null;
+  };
+
+  BleController.prototype.cancelReconnect = function () {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    this._reconnectAttempt = 0;
+    this._pausedForVisibility = false;
+  };
+
+  /**
+   * Establish a fresh GATT session: connect -> rediscover service & characteristics ->
+   * reattach notifications -> read actual outlet states.
+   */
+  BleController.prototype._connectDevice = async function (device, isReconnect) {
+    if (this._isConnecting) {
+      throw new Error('A Bluetooth connection attempt is already in progress.');
+    }
+
+    this._isConnecting = true;
+    this._intentionalDisconnect = false;
+    this._clearGattRefs();
+
     this.device = device;
     this.device.removeEventListener('gattserverdisconnected', this._boundDisconnect);
     this.device.addEventListener('gattserverdisconnected', this._boundDisconnect);
 
     var deviceLabel = device.name || 'NexSocket_01';
-    this._emitState('Device Found', deviceLabel);
-    this._emitStep({
-      deviceName: deviceLabel,
-      selected: 'Done',
-      gatt: 'Connecting',
-      controlCheck: 'Pending',
-    });
 
     try {
-      this.server = await device.gatt.connect();
-    } catch (gattErr) {
-      var gattMsg = 'Could not connect to the ESP32 GATT server. Move closer and try again.';
-      this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Failed', controlCheck: 'Pending' });
-      this._emitState('Connection Error', gattMsg, 'GATT_FAILED');
-      throw new Error(gattMsg);
-    }
-
-    var service;
-    try {
-      service = await this.server.getPrimaryService(SERVICE_UUID);
-      this.outletCommandChar = await service.getCharacteristic(OUTLET_COMMAND_CHAR_UUID);
-      this.outletStateChar = await service.getCharacteristic(OUTLET_STATE_CHAR_UUID);
-    } catch (svcErr) {
-      var svcMsg = 'Required NexSocket BLE control service is unavailable on this device.';
-      this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Failed', controlCheck: 'Pending' });
-      this._emitState('Connection Error', svcMsg, 'SERVICE_UNAVAILABLE');
-      throw new Error(svcMsg);
-    }
-
-    this._emitStep({
-      deviceName: deviceLabel,
-      selected: 'Done',
-      gatt: 'Done',
-      controlCheck: 'Checking',
-    });
-
-    var outletState;
-    try {
-      this.outletStateChar.removeEventListener('characteristicvaluechanged', this._boundOutletNotify);
-      this.outletStateChar.addEventListener('characteristicvaluechanged', this._boundOutletNotify);
-      await this.outletStateChar.startNotifications();
-
-      var stateView = await this.outletStateChar.readValue();
-      outletState = decodeOutletState(stateView);
-      if (!isValidOutletState(outletState)) {
-        throw new Error('ESP32 returned invalid outlet state format.');
+      if (!isReconnect) {
+        this._emitState('Connecting', 'Connecting to ' + deviceLabel + '...');
+        this._emitStep({
+          deviceName: deviceLabel,
+          selected: 'Done',
+          gatt: 'Connecting',
+          controlCheck: 'Pending',
+        });
       }
-    } catch (stateErr) {
-      var stateMsg = stateErr && stateErr.message ? stateErr.message : 'Failed to read outlet states.';
-      this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Done', controlCheck: 'Failed' });
-      this._emitState('Connection Error', stateMsg, 'STATE_READ_FAILED');
-      throw new Error(stateMsg);
-    }
 
-    // Optional Wi-Fi provisioning characteristics (never block BLE control if absent)
-    var wifiStatus = null;
-    try {
-      this.wifiConfigChar = await service.getCharacteristic(WIFI_CONFIG_CHAR_UUID);
-      this.wifiStatusChar = await service.getCharacteristic(WIFI_STATUS_CHAR_UUID);
-      this.wifiStatusChar.removeEventListener('characteristicvaluechanged', this._boundWifiNotify);
-      this.wifiStatusChar.addEventListener('characteristicvaluechanged', this._boundWifiNotify);
-      await this.wifiStatusChar.startNotifications();
-      wifiStatus = decodeJson(await this.wifiStatusChar.readValue());
-    } catch (wifiErr) {
-      this.wifiConfigChar = null;
-      this.wifiStatusChar = null;
-    }
+      try {
+        this.server = await device.gatt.connect();
+      } catch (gattErr) {
+        var gattMsg = 'Unable to reach your NexSocket. Check whether it is powered on and within Bluetooth range.';
+        if (!isReconnect) {
+          this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Failed', controlCheck: 'Pending' });
+          this._emitState('Connection Error', gattMsg, 'GATT_FAILED');
+        }
+        throw new Error(gattMsg);
+      }
 
-    this._emitStep({
-      deviceName: deviceLabel,
-      selected: 'Done',
-      gatt: 'Done',
-      controlCheck: 'Done',
-    });
+      var service;
+      try {
+        service = await this.server.getPrimaryService(SERVICE_UUID);
+        this.outletCommandChar = await service.getCharacteristic(OUTLET_COMMAND_CHAR_UUID);
+        this.outletStateChar = await service.getCharacteristic(OUTLET_STATE_CHAR_UUID);
+      } catch (svcErr) {
+        var svcMsg = 'Required NexSocket BLE control service is unavailable on this device.';
+        this._clearGattRefs();
+        if (!isReconnect) {
+          this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Failed', controlCheck: 'Pending' });
+          this._emitState('Connection Error', svcMsg, 'SERVICE_UNAVAILABLE');
+        }
+        throw new Error(svcMsg);
+      }
 
-    if (this.onOutletState) {
-      this.onOutletState(outletState);
-    }
-    if (wifiStatus && this.onWifiStatus) {
-      this.onWifiStatus(wifiStatus);
-    }
+      if (!isReconnect) {
+        this._emitStep({
+          deviceName: deviceLabel,
+          selected: 'Done',
+          gatt: 'Done',
+          controlCheck: 'Checking',
+        });
+      } else {
+        this._emitState('Reconnecting', 'Connected again. Synchronizing outlet status...');
+      }
 
-    this._emitState('Online', 'Bluetooth control ready.');
-    return {
-      deviceName: deviceLabel,
-      bleDeviceId: device.id || '',
-      outletState: outletState,
-      wifiStatus: wifiStatus,
-    };
+      var outletState;
+      try {
+        this.outletStateChar.removeEventListener('characteristicvaluechanged', this._boundOutletNotify);
+        this.outletStateChar.addEventListener('characteristicvaluechanged', this._boundOutletNotify);
+        await this.outletStateChar.startNotifications();
+
+        var stateView = await this.outletStateChar.readValue();
+        outletState = decodeOutletState(stateView);
+        if (!isValidOutletState(outletState)) {
+          throw new Error('ESP32 returned invalid outlet state format.');
+        }
+      } catch (stateErr) {
+        var stateMsg = stateErr && stateErr.message ? stateErr.message : 'Failed to read outlet states.';
+        this._clearGattRefs();
+        if (!isReconnect) {
+          this._emitStep({ deviceName: deviceLabel, selected: 'Done', gatt: 'Done', controlCheck: 'Failed' });
+          this._emitState('Connection Error', stateMsg, 'STATE_READ_FAILED');
+        }
+        throw new Error(stateMsg);
+      }
+
+      if (this._expectedDeviceId && outletState.deviceId && outletState.deviceId !== this._expectedDeviceId) {
+        this._intentionalDisconnect = true;
+        this._clearGattRefs();
+        if (device.gatt && device.gatt.connected) {
+          device.gatt.disconnect();
+        }
+        throw new Error('Connected BLE device ID does not match saved device.');
+      }
+
+      if (outletState.deviceId) {
+        this._expectedDeviceId = outletState.deviceId;
+      }
+
+      // Optional Wi-Fi provisioning characteristics (never block BLE control)
+      var wifiStatus = null;
+      try {
+        this.wifiConfigChar = await service.getCharacteristic(WIFI_CONFIG_CHAR_UUID);
+        this.wifiStatusChar = await service.getCharacteristic(WIFI_STATUS_CHAR_UUID);
+        this.wifiStatusChar.removeEventListener('characteristicvaluechanged', this._boundWifiNotify);
+        this.wifiStatusChar.addEventListener('characteristicvaluechanged', this._boundWifiNotify);
+        await this.wifiStatusChar.startNotifications();
+        wifiStatus = decodeJson(await this.wifiStatusChar.readValue());
+      } catch (wifiErr) {
+        this.wifiConfigChar = null;
+        this.wifiStatusChar = null;
+      }
+
+      this.cancelReconnect();
+
+      if (!isReconnect) {
+        this._emitStep({
+          deviceName: deviceLabel,
+          selected: 'Done',
+          gatt: 'Done',
+          controlCheck: 'Done',
+        });
+      }
+
+      if (this.onOutletState) {
+        this.onOutletState(outletState);
+      }
+      if (wifiStatus && this.onWifiStatus) {
+        this.onWifiStatus(wifiStatus);
+      }
+
+      this._emitState('Connected', 'Bluetooth control is ready.', isReconnect ? 'RECONNECTED' : 'CONNECTED');
+      return {
+        deviceName: deviceLabel,
+        bleDeviceId: device.id || '',
+        outletState: outletState,
+        wifiStatus: wifiStatus,
+      };
+    } finally {
+      this._isConnecting = false;
+    }
   };
 
   BleController.prototype.pair = async function () {
@@ -237,6 +339,12 @@
       this._emitState('Connection Error', compat.reason, compat.code);
       throw new Error(compat.reason);
     }
+
+    if (this._isConnecting) {
+      throw new Error('A Bluetooth connection attempt is already in progress.');
+    }
+
+    this.cancelReconnect();
 
     if (typeof navigator.bluetooth.getAvailability === 'function') {
       try {
@@ -253,7 +361,7 @@
       }
     }
 
-    this._emitState('Searching for Device', 'Select your NexSocket ESP32 in the browser prompt.');
+    this._emitState('Connecting', 'Select your NexSocket ESP32 in the browser prompt.');
 
     var device;
     try {
@@ -276,73 +384,251 @@
       throw new Error(reqMsg);
     }
 
-    return this._connectDevice(device);
+    this._expectedDeviceId = '';
+    return this._connectDevice(device, false);
   };
 
-  /**
-   * Attempt reconnection to a previously authorized BLE device (if browser supports getDevices()).
-   * Matches browser-assigned bleDeviceId first, falling back to device name, then verifies ESP32 deviceId.
-   */
-  BleController.prototype.tryAutoReconnect = async function (savedRecord) {
+  BleController.prototype._findAuthorizedDevice = async function (savedRecord) {
+    if (this.device) {
+      return this.device;
+    }
     var compat = this.checkCompatibility();
     if (!compat.supported || typeof navigator.bluetooth.getDevices !== 'function') {
       return null;
     }
 
-    var targetDeviceId = typeof savedRecord === 'string' ? savedRecord : (savedRecord && savedRecord.deviceId) || '';
     var targetBleId = typeof savedRecord === 'object' && savedRecord ? (savedRecord.bleDeviceId || '') : '';
-
     var devices = await navigator.bluetooth.getDevices();
     if (!devices || devices.length === 0) {
       return null;
     }
 
-    var candidate = null;
     if (targetBleId) {
       for (var i = 0; i < devices.length; i += 1) {
         if (devices[i].id === targetBleId) {
-          candidate = devices[i];
-          break;
-        }
-      }
-    }
-    if (!candidate) {
-      for (var j = 0; j < devices.length; j += 1) {
-        if (devices[j].name && devices[j].name.indexOf('NexSocket') === 0) {
-          candidate = devices[j];
-          break;
+          return devices[i];
         }
       }
     }
 
-    if (!candidate) {
+    for (var j = 0; j < devices.length; j += 1) {
+      if (devices[j].name && devices[j].name.indexOf('NexSocket') === 0) {
+        return devices[j];
+      }
+    }
+
+    return null;
+  };
+
+  /**
+   * Attempt one-shot reconnection using previously authorized BluetoothDevice (in memory or getDevices()).
+   * Never calls requestDevice().
+   */
+  BleController.prototype.reconnect = async function (savedRecord) {
+    if (this.isConnected()) {
+      return null;
+    }
+    if (this._isConnecting) {
       return null;
     }
 
-    var result = await this._connectDevice(candidate);
-    if (targetDeviceId && result.outletState.deviceId && result.outletState.deviceId !== targetDeviceId) {
-      this.disconnect();
-      throw new Error('Connected BLE device ID does not match saved device.');
+    if (savedRecord && savedRecord.deviceId) {
+      this._expectedDeviceId = savedRecord.deviceId;
     }
-    return result;
+
+    var targetDevice = await this._findAuthorizedDevice(savedRecord);
+    if (!targetDevice) {
+      return null;
+    }
+
+    this._emitState('Reconnecting', 'Trying to reconnect to ' + (targetDevice.name || 'NexSocket_01') + '...');
+    return this._connectDevice(targetDevice, true);
   };
 
-  BleController.prototype.sendOutletCommand = async function (command) {
+  BleController.prototype.tryAutoReconnect = function (savedRecord) {
+    return this.reconnect(savedRecord);
+  };
+
+  BleController.prototype._scheduleReconnect = function () {
+    if (this._intentionalDisconnect || this.isConnected() || this._reconnectTimer) {
+      return;
+    }
+
+    if (!this.device) {
+      this._emitState('Offline', 'Automatic reconnection failed. Tap Reconnect to try again.', 'RECONNECT_EXHAUSTED');
+      return;
+    }
+
+    if (this._reconnectAttempt >= BACKOFF_DELAYS_MS.length) {
+      this._emitState(
+        'Offline',
+        'Automatic reconnection failed. Tap Reconnect to try again.',
+        'RECONNECT_EXHAUSTED'
+      );
+      return;
+    }
+
+    if (typeof document !== 'undefined' && document.hidden) {
+      this._pausedForVisibility = true;
+      return;
+    }
+
+    var delayMs = BACKOFF_DELAYS_MS[this._reconnectAttempt];
+    this._reconnectAttempt += 1;
+
+    var self = this;
+    this._emitState(
+      'Reconnecting',
+      'Connection lost. Trying to reconnect... (attempt ' + self._reconnectAttempt + ' of ' + BACKOFF_DELAYS_MS.length + ')',
+      'RECONNECT_SCHEDULED'
+    );
+
+    this._reconnectTimer = setTimeout(function () {
+      self._reconnectTimer = null;
+      self._runScheduledReconnect();
+    }, delayMs);
+  };
+
+  BleController.prototype._runScheduledReconnect = async function () {
+    if (this._intentionalDisconnect || this.isConnected()) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.hidden) {
+      this._pausedForVisibility = true;
+      return;
+    }
+
+    try {
+      await this._connectDevice(this.device, true);
+    } catch (err) {
+      if (!this._intentionalDisconnect && !this.isConnected()) {
+        this._scheduleReconnect();
+      }
+    }
+  };
+
+  BleController.prototype._handleVisibilityChange = function () {
+    if (typeof document === 'undefined' || document.hidden) {
+      return;
+    }
+    if (this._pausedForVisibility && !this._intentionalDisconnect && !this.isConnected() && this.device) {
+      this._pausedForVisibility = false;
+      this._runScheduledReconnect();
+    }
+  };
+
+  BleController.prototype.getReconnectAttempts = function () {
+    return this._reconnectAttempt;
+  };
+
+  BleController.prototype._rejectPendingCommand = function (reason) {
+    if (this._pendingConfirm) {
+      var rejectFn = this._pendingConfirm.reject;
+      rejectFn(new Error(reason));
+    }
+  };
+
+  BleController.prototype._matchesExpected = function (state, expected) {
+    if (!state || !expected) return false;
+    if (typeof expected.outlet1 === 'boolean' && state.outlet1 !== expected.outlet1) {
+      return false;
+    }
+    if (typeof expected.outlet2 === 'boolean' && state.outlet2 !== expected.outlet2) {
+      return false;
+    }
+    return true;
+  };
+
+  /**
+   * Send an outlet command and wait for ESP32 confirmation via BLE notification
+   * (with a single read fallback if a notification is missed).
+   * Serializes commands and rejects overlapping or disconnected calls.
+   */
+  BleController.prototype.sendOutletCommand = async function (command, timeoutMs) {
     if (!this.isConnected()) {
       throw new Error('ESP32 is not connected over Bluetooth.');
     }
     if (VALID_COMMANDS.indexOf(command) === -1) {
       throw new Error('Invalid outlet command: ' + command);
     }
+    if (this._commandInFlight) {
+      throw new Error('Another outlet command is still in progress.');
+    }
     if (!textEncoder) {
       throw new Error('TextEncoder is not available in this browser.');
     }
 
+    var expected = EXPECTED_COMMAND_STATE[command];
+    var effectiveTimeout = typeof timeoutMs === 'number' ? timeoutMs : COMMAND_TIMEOUT_MS;
     var payload = textEncoder.encode(command);
-    if (this.outletCommandChar.writeValueWithResponse) {
-      await this.outletCommandChar.writeValueWithResponse(payload);
-    } else {
-      await this.outletCommandChar.writeValue(payload);
+    var self = this;
+
+    this._commandInFlight = true;
+
+    try {
+      return await new Promise(function (resolve, reject) {
+        var settled = false;
+        var timeoutTimer = null;
+        var fallbackTimer = null;
+
+        function cleanup() {
+          settled = true;
+          if (timeoutTimer) clearTimeout(timeoutTimer);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          if (self._pendingConfirm && self._pendingConfirm.resolve === onResolve) {
+            self._pendingConfirm = null;
+          }
+        }
+
+        function onResolve(confirmedState) {
+          if (settled) return;
+          cleanup();
+          resolve(confirmedState);
+        }
+
+        function onReject(err) {
+          if (settled) return;
+          cleanup();
+          reject(err);
+        }
+
+        self._pendingConfirm = {
+          expected: expected,
+          resolve: onResolve,
+          reject: onReject,
+          cleanup: cleanup,
+        };
+
+        timeoutTimer = setTimeout(function () {
+          onReject(new Error('Command timed out waiting for ESP32 confirmation.'));
+        }, effectiveTimeout);
+
+        fallbackTimer = setTimeout(async function () {
+          if (settled || !self.isConnected() || !self.outletStateChar) return;
+          try {
+            var view = await self.outletStateChar.readValue();
+            var readState = decodeOutletState(view);
+            if (isValidOutletState(readState) && self._matchesExpected(readState, expected)) {
+              if (self.onOutletState) {
+                self.onOutletState(readState);
+              }
+              onResolve(readState);
+            }
+          } catch (e) {
+            // Let timeout or disconnect handler reject cleanly.
+          }
+        }, Math.min(MISSED_NOTIFY_READ_MS, Math.max(200, effectiveTimeout - 100)));
+
+        var writePromise = self.outletCommandChar.writeValueWithResponse
+          ? self.outletCommandChar.writeValueWithResponse(payload)
+          : self.outletCommandChar.writeValue(payload);
+
+        writePromise.catch(function (writeErr) {
+          onReject(new Error(writeErr && writeErr.message ? writeErr.message : 'BLE write failed.'));
+        });
+      });
+    } finally {
+      this._commandInFlight = false;
     }
   };
 
@@ -363,15 +649,27 @@
   };
 
   BleController.prototype.disconnect = function () {
+    this._intentionalDisconnect = true;
+    this.cancelReconnect();
+    this._clearGattRefs();
+
     if (this.device && this.device.gatt && this.device.gatt.connected) {
       this.device.gatt.disconnect();
+    } else {
+      this._intentionalDisconnect = false;
+      this._emitState('Disconnected', 'Device disconnected.', 'USER_DISCONNECTED');
     }
   };
 
   BleController.prototype._handleOutletNotify = function (event) {
     var parsed = decodeOutletState(event.target.value);
-    if (isValidOutletState(parsed) && this.onOutletState) {
-      this.onOutletState(parsed);
+    if (isValidOutletState(parsed)) {
+      if (this.onOutletState) {
+        this.onOutletState(parsed);
+      }
+      if (this._pendingConfirm && this._matchesExpected(parsed, this._pendingConfirm.expected)) {
+        this._pendingConfirm.resolve(parsed);
+      }
     }
   };
 
@@ -383,12 +681,18 @@
   };
 
   BleController.prototype._handleDisconnect = function () {
-    this.server = null;
-    this.outletCommandChar = null;
-    this.outletStateChar = null;
-    this.wifiConfigChar = null;
-    this.wifiStatusChar = null;
-    this._emitState('Offline', 'Bluetooth device disconnected.', 'DISCONNECTED');
+    this._rejectPendingCommand('Device disconnected while verifying command.');
+    this._clearGattRefs();
+
+    if (this._intentionalDisconnect) {
+      this._intentionalDisconnect = false;
+      this.cancelReconnect();
+      this._emitState('Disconnected', 'Device disconnected.', 'USER_DISCONNECTED');
+      return;
+    }
+
+    this._emitState('Reconnecting', 'Connection lost. Trying to reconnect...', 'UNEXPECTED_DISCONNECT');
+    this._scheduleReconnect();
   };
 
   global.NexSocketBleProvisioning = {
@@ -397,6 +701,7 @@
     OUTLET_STATE_CHAR_UUID: OUTLET_STATE_CHAR_UUID,
     WIFI_CONFIG_CHAR_UUID: WIFI_CONFIG_CHAR_UUID,
     WIFI_STATUS_CHAR_UUID: WIFI_STATUS_CHAR_UUID,
+    BACKOFF_DELAYS_MS: BACKOFF_DELAYS_MS.slice(),
     COMMANDS: VALID_COMMANDS,
     CLIENT: new BleController(),
   };

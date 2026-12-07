@@ -34,10 +34,24 @@
       </p>
 
       <div id="saved-device-box" class="saved-device-box" hidden>
+        <div id="device-selector-wrap" class="device-selector-wrap" hidden>
+          <label for="device-selector" class="wifi-label">Saved Devices</label>
+          <select id="device-selector" class="wifi-input"></select>
+        </div>
+
         <div class="saved-device-head">
           <strong id="saved-device-name" class="saved-device-name">NexSocket_01</strong>
-          <span class="saved-tag">Remembered</span>
+          <div class="saved-head-actions">
+            <button type="button" id="btn-rename-device" class="inline-link-btn">Rename</button>
+            <span class="saved-tag">Remembered</span>
+          </div>
         </div>
+
+        <form id="rename-form" class="rename-form" hidden>
+          <input type="text" id="rename-input" class="wifi-input" maxlength="32" placeholder="Friendly device name" required />
+          <button type="submit" class="toggle-pw-btn">Save</button>
+        </form>
+
         <div class="status-breakdown">
           <div class="status-row">
             <span>Bluetooth</span>
@@ -75,7 +89,10 @@
 
       <div class="connection-actions">
         <button type="button" id="btn-reconnect-device" class="pair-btn pair-btn-secondary" hidden>
-          Reconnect Device
+          Reconnect
+        </button>
+        <button type="button" id="btn-disconnect-device" class="pair-btn pair-btn-outline" hidden>
+          Disconnect
         </button>
         <button type="button" id="btn-pair-device" class="pair-btn">
           Pair Device
@@ -87,6 +104,25 @@
           Forget Device
         </button>
       </div>
+
+      <details id="diagnostics-drawer" class="info-drawer" hidden>
+        <summary class="info-drawer-summary">Device Diagnostics</summary>
+        <div class="status-breakdown drawer-body">
+          <div class="status-row"><span>Device Name</span><strong id="diag-device-name">--</strong></div>
+          <div class="status-row"><span>Unique ID</span><strong id="diag-device-id">--</strong></div>
+          <div class="status-row"><span>Connection Status</span><strong id="diag-conn-status">--</strong></div>
+          <div class="status-row"><span>Last Connected</span><strong id="diag-last-connected">Not available</strong></div>
+          <div class="status-row"><span>Last State Sync</span><strong id="diag-last-sync">Not available</strong></div>
+          <div class="status-row"><span>Reconnect Attempts</span><strong id="diag-reconnect-attempts">0</strong></div>
+          <div class="status-row"><span>Firmware Version</span><strong id="diag-firmware">Not available</strong></div>
+          <div class="status-row"><span>Wi-Fi Status</span><strong id="diag-wifi-status">Not Configured</strong></div>
+        </div>
+      </details>
+
+      <details id="history-drawer" class="info-drawer" hidden>
+        <summary class="info-drawer-summary">Activity History</summary>
+        <ul id="history-list" class="history-list"></ul>
+      </details>
 
       <a id="esp-local-link" class="esp-local-link" href="#" hidden>
         Open NexSocket on Local Wi-Fi
@@ -101,6 +137,7 @@
             <span class="outlet-name">Outlet 1</span>
             <span id="outlet-1-badge" class="outlet-state-pill">UNKNOWN</span>
           </div>
+          <div id="outlet-1-stale" class="outlet-stale-note" hidden></div>
           <button
             type="button"
             id="btn-outlet-1"
@@ -117,6 +154,7 @@
             <span class="outlet-name">Outlet 2</span>
             <span id="outlet-2-badge" class="outlet-state-pill">UNKNOWN</span>
           </div>
+          <div id="outlet-2-stale" class="outlet-stale-note" hidden></div>
           <button
             type="button"
             id="btn-outlet-2"

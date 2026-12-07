@@ -392,6 +392,96 @@ body {
   color: var(--color-text-secondary);
 }
 
+.outlet-stale-note {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.saved-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-link-btn {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-brand);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.rename-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.device-selector-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.info-drawer {
+  margin-top: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+}
+
+.info-drawer-summary {
+  padding: 9px 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.drawer-body {
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 8px 8px;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--color-text);
+}
+
+.history-meta {
+  font-size: 0.7rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.history-item.is-failed .history-event {
+  color: var(--color-error);
+}
+
 .control-btn {
   width: 100%;
   min-height: var(--btn-height);

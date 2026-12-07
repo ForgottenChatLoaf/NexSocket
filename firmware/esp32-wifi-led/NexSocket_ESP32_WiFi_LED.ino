@@ -30,10 +30,24 @@
 #include <BLE2902.h>
 
 // ---------------------------------------------------------------------------
-// Verified Digital Output GPIO Pins (30-pin ESP32 DevKit)
+// Verified Digital Output GPIO Pins & Polarity (30-pin ESP32 DevKit)
 // ---------------------------------------------------------------------------
+// Current prototype uses LEDs to GND (active-HIGH).
+// Note: Many relay modules are active-LOW; verify hardware before changing polarity.
+#define FIRMWARE_VERSION        "0.3.1"
+#define OUTLET_ACTIVE_LEVEL     HIGH
+#define OUTLET_INACTIVE_LEVEL   LOW
+
 const int PIN_LED_1 = 26;
 const int PIN_LED_2 = 27;
+
+bool getLogicalOutlet(int pin) {
+  return digitalRead(pin) == OUTLET_ACTIVE_LEVEL;
+}
+
+void setLogicalOutlet(int pin, bool turnOn) {
+  digitalWrite(pin, turnOn ? OUTLET_ACTIVE_LEVEL : OUTLET_INACTIVE_LEVEL);
+}
 
 // ---------------------------------------------------------------------------
 // Documented NexSocket BLE GATT UUIDs
@@ -225,8 +239,8 @@ void initDeviceIdentity() {
 }
 
 String buildOutletStatePayload() {
-  int outlet1Bit = (digitalRead(PIN_LED_1) == HIGH) ? 1 : 0;
-  int outlet2Bit = (digitalRead(PIN_LED_2) == HIGH) ? 1 : 0;
+  int outlet1Bit = getLogicalOutlet(PIN_LED_1) ? 1 : 0;
+  int outlet2Bit = getLogicalOutlet(PIN_LED_2) ? 1 : 0;
   return deviceId + "|" + String(outlet1Bit) + "|" + String(outlet2Bit);
 }
 
@@ -308,13 +322,14 @@ void sendCorsHeaders() {
 }
 
 void sendStatusJson() {
-  bool outlet1On = (digitalRead(PIN_LED_1) == HIGH);
-  bool outlet2On = (digitalRead(PIN_LED_2) == HIGH);
+  bool outlet1On = getLogicalOutlet(PIN_LED_1);
+  bool outlet2On = getLogicalOutlet(PIN_LED_2);
   String ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
 
   String json = "{";
   json += "\"deviceId\":\"" + deviceId + "\",";
   json += "\"deviceName\":\"" + deviceName + "\",";
+  json += "\"firmwareVersion\":\"" FIRMWARE_VERSION "\",";
   json += "\"hostname\":\"" + mdnsHost + ".local\",";
   json += "\"ip\":\"" + ip + "\",";
   json += "\"wifiConnected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
@@ -443,11 +458,15 @@ class WifiConfigCallbacks : public BLECharacteristicCallbacks {
 void setup() {
   Serial.begin(115200);
 
-  // Initialize both LED outputs to OFF at startup.
+  // Initialize both logical outlet outputs to OFF BEFORE starting BLE/Wi-Fi.
+  setLogicalOutlet(PIN_LED_1, false);
+  setLogicalOutlet(PIN_LED_2, false);
   pinMode(PIN_LED_1, OUTPUT);
   pinMode(PIN_LED_2, OUTPUT);
-  digitalWrite(PIN_LED_1, LOW);
-  digitalWrite(PIN_LED_2, LOW);
+  setLogicalOutlet(PIN_LED_1, false);
+  setLogicalOutlet(PIN_LED_2, false);
+
+  Serial.printf("[Boot] NexSocket Firmware v%s\n", FIRMWARE_VERSION);
 
   initDeviceIdentity();
 
@@ -515,24 +534,24 @@ void loop() {
 
     switch (cmd) {
       case CMD_OUTLET1_ON:
-        digitalWrite(PIN_LED_1, HIGH);
+        setLogicalOutlet(PIN_LED_1, true);
         break;
       case CMD_OUTLET1_OFF:
-        digitalWrite(PIN_LED_1, LOW);
+        setLogicalOutlet(PIN_LED_1, false);
         break;
       case CMD_OUTLET2_ON:
-        digitalWrite(PIN_LED_2, HIGH);
+        setLogicalOutlet(PIN_LED_2, true);
         break;
       case CMD_OUTLET2_OFF:
-        digitalWrite(PIN_LED_2, LOW);
+        setLogicalOutlet(PIN_LED_2, false);
         break;
       case CMD_ALL_ON:
-        digitalWrite(PIN_LED_1, HIGH);
-        digitalWrite(PIN_LED_2, HIGH);
+        setLogicalOutlet(PIN_LED_1, true);
+        setLogicalOutlet(PIN_LED_2, true);
         break;
       case CMD_ALL_OFF:
-        digitalWrite(PIN_LED_1, LOW);
-        digitalWrite(PIN_LED_2, LOW);
+        setLogicalOutlet(PIN_LED_1, false);
+        setLogicalOutlet(PIN_LED_2, false);
         break;
       default:
         break;
