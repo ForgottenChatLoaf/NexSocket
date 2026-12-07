@@ -70,52 +70,53 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   <title>NexSocket – Smart Outlet Controller</title>
   <style>
     :root {
-      --brand-primary: #0b1f3a; --brand-secondary: #2563eb; --brand-accent: #22d3ee;
-      --bg-main: #f4f6fa; --bg-card: #ffffff; --bg-subtle: #f8fafc;
-      --text-primary: #0b1f3a; --text-secondary: #475569; --border-color: #dce3ee;
-      --success-bg: #dcfce7; --success-border: #86efac; --success-text: #166534;
-      --error-bg: #fef2f2; --error-border: #fecaca; --error-text: #b91c1c;
+      --color-primary: #0B1F3A; --color-brand: #2563EB; --color-accent: #22D3EE;
+      --color-background: #F3F6FA; --color-surface: #FFFFFF; --color-surface-secondary: #F8FAFC;
+      --color-text: #172B45; --color-text-secondary: #64748B; --color-border: #DFE6EF;
+      --color-success: #166534; --color-success-bg: #DCFCE7;
+      --color-off: #475569; --color-off-bg: #E9EEF5;
+      --color-error: #B42318; --color-error-bg: #FEE4E2;
     }
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; overflow-x: hidden;
-      background-color: var(--bg-main); color: var(--text-primary);
+      background-color: var(--color-background); color: var(--color-text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
     body { min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 20px 14px 32px; }
-    .app { width: 100%; max-width: 400px; background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px 16px; }
-    .app-header { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--border-color); }
+    .app { width: 100%; max-width: 400px; background-color: var(--color-surface); border: 1px solid var(--color-border); border-top: 3px solid var(--color-accent); border-radius: 12px; padding: 20px 16px; }
+    .app-header { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--color-border); }
     .app-logo { width: 44px; height: 44px; flex-shrink: 0; display: block; }
-    .app-title { margin: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; color: var(--brand-primary); }
-    .app-title-accent { color: var(--brand-secondary); }
-    .app-subtitle { margin: 3px 0 0; font-size: 0.875rem; font-weight: 500; color: var(--text-secondary); }
-    .connection-card { background-color: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px; margin-bottom: 18px; }
+    .app-title { margin: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; color: var(--color-primary); }
+    .app-title-accent { color: var(--color-brand); }
+    .app-subtitle { margin: 3px 0 0; font-size: 0.875rem; font-weight: 500; color: var(--color-text-secondary); }
+    .connection-card { background-color: var(--color-surface-secondary); border: 1px solid var(--color-border); border-radius: 12px; padding: 14px; margin-bottom: 20px; }
     .connection-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
-    .section-label { font-size: 0.875rem; font-weight: 700; color: var(--text-primary); }
-    .connection-badge { font-size: 0.75rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background-color: var(--success-bg); color: var(--success-text); }
-    .connection-badge.is-error { background-color: var(--error-bg); color: var(--error-text); }
-    .status-breakdown { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 8px 10px; background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.75rem; color: var(--text-secondary); }
+    .section-label { font-size: 0.875rem; font-weight: 700; color: var(--color-primary); }
+    .connection-badge { font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background-color: var(--color-success-bg); color: var(--color-success); }
+    .connection-badge.is-error { background-color: var(--color-error-bg); color: var(--color-error); }
+    .status-breakdown { display: grid; grid-template-columns: 1fr; gap: 5px; padding: 10px 12px; background-color: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; font-size: 0.75rem; color: var(--color-text-secondary); }
     .status-row { display: flex; justify-content: space-between; gap: 8px; }
-    .status-row strong { color: var(--text-primary); }
-    .section-heading { margin: 0 0 10px; font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+    .status-row strong { color: var(--color-text); }
+    .section-heading { margin: 0 0 10px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-secondary); }
     .outlet-list { display: flex; flex-direction: column; gap: 12px; }
-    .outlet-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--border-color); background-color: var(--bg-subtle); }
-    .outlet-card.is-on { background-color: #eff6ff; border-color: var(--brand-secondary); }
+    .outlet-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--color-border); background-color: var(--color-surface); }
+    .outlet-card.is-on { border-color: #86EFAC; }
     .outlet-card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .outlet-name { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
-    .outlet-state-pill { font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background-color: #e2e8f0; color: var(--text-secondary); }
-    .outlet-card.is-on .outlet-state-pill { background-color: var(--brand-secondary); color: #ffffff; }
-    .control-btn { width: 100%; min-height: 52px; padding: 12px 16px; font-family: inherit; font-size: 1rem; font-weight: 600; border-radius: 10px; border: 1px solid var(--border-color); cursor: pointer; user-select: none; }
-    .control-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .outlet-toggle-btn { background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary); }
-    .outlet-card.is-on .outlet-toggle-btn { background-color: var(--brand-secondary); border-color: var(--brand-secondary); color: #ffffff; }
-    .global-section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border-color); }
+    .outlet-name { font-size: 1rem; font-weight: 700; color: var(--color-primary); }
+    .outlet-state-pill { font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background-color: var(--color-off-bg); color: var(--color-off); }
+    .outlet-card.is-on .outlet-state-pill { background-color: var(--color-success-bg); color: var(--color-success); }
+    .control-btn { width: 100%; min-height: 50px; padding: 12px 16px; font-family: inherit; font-size: 1rem; font-weight: 600; border-radius: 10px; border: 1px solid var(--color-border); cursor: pointer; user-select: none; }
+    .control-btn:disabled { background-color: #F1F5F9; border-color: var(--color-border); color: var(--color-text-secondary); cursor: not-allowed; }
+    .outlet-toggle-btn { background-color: var(--color-brand); border-color: var(--color-brand); color: #FFFFFF; }
+    .outlet-card.is-on .outlet-toggle-btn { background-color: var(--color-surface-secondary); border-color: var(--color-border); color: var(--color-text); }
+    .global-section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-border); }
     .global-group { display: flex; flex-direction: column; gap: 10px; }
-    .global-on { background-color: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
-    .global-off { background-color: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
-    .status-message { margin: 16px 0 0; min-height: 1.25rem; font-size: 0.8125rem; line-height: 1.4; text-align: center; color: var(--text-secondary); }
-    .status-message.is-error { color: var(--error-text); }
+    .global-on { background-color: #EFF6FF; border-color: #BFDBFE; color: #1D4ED8; }
+    .global-off { background-color: var(--color-error-bg); border-color: #FECACA; color: var(--color-error); }
+    .status-message { margin: 12px 0 0; min-height: 1.25rem; font-size: 0.8125rem; line-height: 1.4; text-align: center; color: var(--color-text-secondary); }
+    .status-message.is-error { color: var(--color-error); }
   </style>
 </head>
 <body>

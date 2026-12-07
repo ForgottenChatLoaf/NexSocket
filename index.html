@@ -92,10 +92,10 @@
     <section aria-label="Individual Outlet Controls">
       <h2 class="section-heading">Outlet Controls</h2>
       <div class="outlet-list">
-        <div id="outlet-1-card" class="outlet-card">
+        <div id="outlet-1-card" class="outlet-card is-unknown">
           <div class="outlet-card-header">
             <span class="outlet-name">Outlet 1</span>
-            <span id="outlet-1-badge" class="outlet-state-pill">OFF</span>
+            <span id="outlet-1-badge" class="outlet-state-pill">UNKNOWN</span>
           </div>
           <button
             type="button"
@@ -104,14 +104,14 @@
             aria-pressed="false"
             disabled
           >
-            Turn On
+            Unavailable
           </button>
         </div>
 
-        <div id="outlet-2-card" class="outlet-card">
+        <div id="outlet-2-card" class="outlet-card is-unknown">
           <div class="outlet-card-header">
             <span class="outlet-name">Outlet 2</span>
-            <span id="outlet-2-badge" class="outlet-state-pill">OFF</span>
+            <span id="outlet-2-badge" class="outlet-state-pill">UNKNOWN</span>
           </div>
           <button
             type="button"
@@ -120,7 +120,7 @@
             aria-pressed="false"
             disabled
           >
-            Turn On
+            Unavailable
           </button>
         </div>
       </div>
@@ -146,6 +146,9 @@
           Turn All Off
         </button>
       </div>
+      <p id="controls-hint" class="controls-hint">
+        Connect your ESP32 to enable outlet controls.
+      </p>
     </section>
 
     <p id="status-message" class="status-message" role="status" aria-live="polite"></p>

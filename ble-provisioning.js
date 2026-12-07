@@ -78,6 +78,7 @@
       });
 
       this.device = device;
+      this.device.removeEventListener('gattserverdisconnected', this._boundDisconnect);
       this.device.addEventListener('gattserverdisconnected', this._boundDisconnect);
       this._emitState('Device Found', device.name || 'NexSocket ESP32');
 
@@ -100,10 +101,12 @@
 
       return initialStatus || { state: 'unconfigured' };
     } catch (err) {
-      var msg = err && err.message ? err.message : 'BLE pairing failed.';
       if (err && err.name === 'NotFoundError') {
-        msg = 'Device selection cancelled.';
+        var cancelMsg = 'Pairing cancelled. Select Pair Device to try again.';
+        this._emitState('Pairing Cancelled', cancelMsg);
+        throw new Error(cancelMsg);
       }
+      var msg = err && err.message ? err.message : 'BLE pairing failed.';
       this._emitState('Connection Error', msg);
       throw new Error(msg);
     }

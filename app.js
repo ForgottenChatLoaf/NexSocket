@@ -32,29 +32,32 @@
 
   var btnAllOn = document.getElementById('btn-all-on');
   var btnAllOff = document.getElementById('btn-all-off');
+  var controlsHintEl = document.getElementById('controls-hint');
   var statusMessageEl = document.getElementById('status-message');
 
   var controlButtons = [btnOutlet1, btnOutlet2, btnAllOn, btnAllOff];
 
+  // null = UNKNOWN (device offline / state unavailable); boolean = confirmed hardware state
   var outletState = {
-    outlet1: false,
-    outlet2: false,
+    outlet1: null,
+    outlet2: null,
   };
   var isBusy = false;
   var isDeviceOnline = false;
 
   function setConnectionBadge(stateText, detailText) {
-    connectionStateEl.textContent = stateText;
-    connectionStateEl.classList.toggle('is-online', stateText === 'Device Online');
+    var displayBadge = stateText === 'Pairing Cancelled' ? 'Not Connected' : stateText;
+    connectionStateEl.textContent = displayBadge;
+    connectionStateEl.classList.toggle('is-online', displayBadge === 'Device Online');
     connectionStateEl.classList.toggle(
       'is-progress',
-      stateText === 'Searching for Device' ||
-        stateText === 'Device Found' ||
-        stateText === 'Bluetooth Connected' ||
-        stateText === 'Wi-Fi Configuration' ||
-        stateText === 'Connecting to Wi-Fi'
+      displayBadge === 'Searching for Device' ||
+        displayBadge === 'Device Found' ||
+        displayBadge === 'Bluetooth Connected' ||
+        displayBadge === 'Wi-Fi Configuration' ||
+        displayBadge === 'Connecting to Wi-Fi'
     );
-    connectionStateEl.classList.toggle('is-error', stateText === 'Connection Error');
+    connectionStateEl.classList.toggle('is-error', displayBadge === 'Connection Error');
     if (typeof detailText === 'string') {
       connectionDetailEl.textContent = detailText;
     }
@@ -75,10 +78,23 @@
     for (var i = 0; i < controlButtons.length; i += 1) {
       controlButtons[i].disabled = disabled;
     }
+    controlsHintEl.hidden = !disabled || isDeviceOnline;
   }
 
-  function renderOutletCard(cardEl, badgeEl, btnEl, isOn, pendingLabel) {
+  function renderOutletCard(cardEl, badgeEl, btnEl, stateVal, pendingLabel) {
+    var isUnknown = stateVal === null || typeof stateVal !== 'boolean';
+    var isOn = stateVal === true;
+
     cardEl.classList.toggle('is-on', isOn);
+    cardEl.classList.toggle('is-unknown', isUnknown);
+
+    if (isUnknown) {
+      badgeEl.textContent = 'UNKNOWN';
+      btnEl.setAttribute('aria-pressed', 'false');
+      btnEl.textContent = pendingLabel || 'Unavailable';
+      return;
+    }
+
     badgeEl.textContent = isOn ? 'ON' : 'OFF';
     btnEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
     btnEl.textContent = pendingLabel || (isOn ? 'Turn Off' : 'Turn On');
@@ -89,6 +105,12 @@
     outletState.outlet2 = nextState.outlet2;
     renderOutletCard(outlet1Card, outlet1Badge, btnOutlet1, outletState.outlet1);
     renderOutletCard(outlet2Card, outlet2Badge, btnOutlet2, outletState.outlet2);
+  }
+
+  function setOfflineState() {
+    isDeviceOnline = false;
+    applyHardwareState({ outlet1: null, outlet2: null });
+    setControlsDisabled(true);
   }
 
   function handleWifiProvisioningStatus(status) {
@@ -107,8 +129,7 @@
         espLocalLink.href = espUrl + '/';
         espLocalLink.textContent = 'Open NexSocket (' + status.ip + ')';
         espLocalLink.hidden = false;
-        isDeviceOnline = false;
-        setControlsDisabled(true);
+        setOfflineState();
       } else {
         espLocalLink.hidden = true;
         api.setBaseUrl(espUrl);
@@ -135,7 +156,6 @@
       return;
     }
 
-    // unconfigured
     wifiSetupForm.hidden = false;
     btnWifiSubmit.disabled = false;
     btnWifiSubmit.textContent = 'Save Wi-Fi to ESP32';
@@ -144,6 +164,11 @@
   }
 
   ble.onStateChange = function (state, detail) {
+    if (state === 'Not Connected' && isDeviceOnline) {
+      setBreakdown('Closed (Wi-Fi active)', null, 'Online');
+      return;
+    }
+
     setConnectionBadge(state, detail);
     if (state === 'Searching for Device') {
       setBreakdown('Searching...', null, null);
@@ -151,6 +176,8 @@
       setBreakdown('Found', null, null);
     } else if (state === 'Bluetooth Connected') {
       setBreakdown('Connected', null, null);
+    } else if (state === 'Pairing Cancelled') {
+      setBreakdown('Not Connected', null, isDeviceOnline ? 'Online' : 'Offline');
     } else if (state === 'Connection Error') {
       setBreakdown('Error', null, isDeviceOnline ? 'Online' : 'Offline');
     } else if (state === 'Not Connected') {
@@ -209,8 +236,7 @@
 
   async function syncStatus() {
     if (!api.hasTarget()) {
-      isDeviceOnline = false;
-      setControlsDisabled(true);
+      setOfflineState();
       return;
     }
 
@@ -222,11 +248,10 @@
       btnPairDevice.hidden = true;
       wifiSetupForm.hidden = true;
       setBreakdown('Optional (Wi-Fi active)', 'Connected', 'Online');
-      setConnectionBadge('Device Online', 'Connected over local Wi-Fi (' + api.getBaseUrl() + ')');
+      setConnectionBadge('Device Online', 'Your device is ready.');
       setStatusMessage('', false);
     } catch (err) {
-      isDeviceOnline = false;
-      setControlsDisabled(true);
+      setOfflineState();
       setBreakdown(null, 'Unreachable', 'Offline');
       setConnectionBadge('Connection Error', 'Cannot reach ESP32 at ' + api.getBaseUrl());
       setStatusMessage('Device offline. Check Wi-Fi connection.', true);
@@ -261,12 +286,14 @@
   }
 
   btnOutlet1.addEventListener('click', function () {
+    if (outletState.outlet1 === null) return;
     executeAction(function () {
       return api.setOutlet1(!outletState.outlet1);
     }, btnOutlet1);
   });
 
   btnOutlet2.addEventListener('click', function () {
+    if (outletState.outlet2 === null) return;
     executeAction(function () {
       return api.setOutlet2(!outletState.outlet2);
     }, btnOutlet2);
@@ -295,6 +322,6 @@
       'Not Connected',
       compat.supported ? 'Connect your ESP32 to NexSocket' : compat.reason
     );
-    setControlsDisabled(true);
+    setOfflineState();
   }
 })();
