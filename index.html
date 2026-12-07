@@ -26,21 +26,46 @@
     <section class="connection-card" aria-label="Device Connection">
       <div class="connection-header">
         <span class="section-label">Device Connection</span>
-        <span id="connection-state" class="connection-badge">Not Connected</span>
+        <span id="connection-state" class="connection-badge">No Saved Device</span>
       </div>
 
       <p id="connection-detail" class="connection-detail">
         Connect your ESP32 to NexSocket
       </p>
 
-      <div class="status-breakdown" aria-label="Connection Details">
+      <div id="saved-device-box" class="saved-device-box" hidden>
+        <div class="saved-device-head">
+          <strong id="saved-device-name" class="saved-device-name">NexSocket_01</strong>
+          <span class="saved-tag">Remembered</span>
+        </div>
+        <div class="status-breakdown">
+          <div class="status-row">
+            <span>Device ID</span>
+            <strong id="saved-device-id">--</strong>
+          </div>
+          <div class="status-row">
+            <span>Address</span>
+            <strong id="saved-device-address">--</strong>
+          </div>
+          <div class="status-row">
+            <span>Wi-Fi</span>
+            <strong id="wifi-status-text">Not Configured</strong>
+          </div>
+          <div class="status-row">
+            <span>Bluetooth</span>
+            <strong id="ble-status-text">Not Connected</strong>
+          </div>
+        </div>
+      </div>
+
+      <div id="unsaved-breakdown" class="status-breakdown">
         <div class="status-row">
           <span>Bluetooth</span>
-          <strong id="ble-status-text">Not Connected</strong>
+          <strong id="unsaved-ble-text">Not Connected</strong>
         </div>
         <div class="status-row">
           <span>Wi-Fi</span>
-          <strong id="wifi-status-text">Not Configured</strong>
+          <strong id="unsaved-wifi-text">Not Configured</strong>
         </div>
         <div class="status-row">
           <span>Device</span>
@@ -48,9 +73,17 @@
         </div>
       </div>
 
-      <button type="button" id="btn-pair-device" class="pair-btn">
-        Pair Device
-      </button>
+      <div class="connection-actions">
+        <button type="button" id="btn-reconnect-device" class="pair-btn pair-btn-secondary" hidden>
+          Reconnect Device
+        </button>
+        <button type="button" id="btn-pair-device" class="pair-btn">
+          Pair Device
+        </button>
+        <button type="button" id="btn-forget-device" class="pair-btn pair-btn-outline" hidden>
+          Forget Device
+        </button>
+      </div>
 
       <form id="wifi-setup-form" class="wifi-form" hidden>
         <div class="wifi-field">
@@ -154,6 +187,7 @@
     <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
   </main>
 
+  <script src="device-storage.js"></script>
   <script src="ble-provisioning.js"></script>
   <script src="wifi.js"></script>
   <script src="app.js"></script>

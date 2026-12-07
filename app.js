@@ -1,20 +1,33 @@
 /**
  * NexSocket UI Controller
- * Manages progressive BLE provisioning, Wi-Fi outlet controls, and hardware state sync.
+ * Manages Remembered Device identity, Local Network Access reconnection,
+ * progressive BLE provisioning, and hardware-confirmed outlet controls.
  */
 (function () {
   'use strict';
 
+  var storage = window.NexSocketStorage;
   var api = window.NexSocketWifi;
   var ble = window.NexSocketBleProvisioning.CLIENT;
 
   var connectionStateEl = document.getElementById('connection-state');
   var connectionDetailEl = document.getElementById('connection-detail');
-  var bleStatusTextEl = document.getElementById('ble-status-text');
+  var savedDeviceBox = document.getElementById('saved-device-box');
+  var savedDeviceNameEl = document.getElementById('saved-device-name');
+  var savedDeviceIdEl = document.getElementById('saved-device-id');
+  var savedDeviceAddressEl = document.getElementById('saved-device-address');
   var wifiStatusTextEl = document.getElementById('wifi-status-text');
+  var bleStatusTextEl = document.getElementById('ble-status-text');
+
+  var unsavedBreakdown = document.getElementById('unsaved-breakdown');
+  var unsavedBleTextEl = document.getElementById('unsaved-ble-text');
+  var unsavedWifiTextEl = document.getElementById('unsaved-wifi-text');
   var deviceStatusTextEl = document.getElementById('device-status-text');
 
+  var btnReconnectDevice = document.getElementById('btn-reconnect-device');
   var btnPairDevice = document.getElementById('btn-pair-device');
+  var btnForgetDevice = document.getElementById('btn-forget-device');
+
   var wifiSetupForm = document.getElementById('wifi-setup-form');
   var wifiSsidInput = document.getElementById('wifi-ssid');
   var wifiPasswordInput = document.getElementById('wifi-password');
@@ -37,36 +50,65 @@
 
   var controlButtons = [btnOutlet1, btnOutlet2, btnAllOn, btnAllOff];
 
-  // null = UNKNOWN (device offline / state unavailable); boolean = confirmed hardware state
-  var outletState = {
-    outlet1: null,
-    outlet2: null,
-  };
+  var outletState = { outlet1: null, outlet2: null };
   var isBusy = false;
   var isDeviceOnline = false;
+  var savedDevice = storage.load();
 
   function setConnectionBadge(stateText, detailText) {
-    var displayBadge = stateText === 'Pairing Cancelled' ? 'Not Connected' : stateText;
+    var displayBadge = stateText === 'Pairing Cancelled' ? (savedDevice ? 'Saved Device' : 'No Saved Device') : stateText;
     connectionStateEl.textContent = displayBadge;
-    connectionStateEl.classList.toggle('is-online', displayBadge === 'Device Online');
+    connectionStateEl.classList.toggle('is-online', displayBadge === 'Online');
     connectionStateEl.classList.toggle(
       'is-progress',
-      displayBadge === 'Searching for Device' ||
+      displayBadge === 'Checking Device' ||
+        displayBadge === 'Reconnecting' ||
+        displayBadge === 'Searching for Device' ||
         displayBadge === 'Device Found' ||
         displayBadge === 'Bluetooth Connected' ||
         displayBadge === 'Wi-Fi Configuration' ||
         displayBadge === 'Connecting to Wi-Fi'
     );
-    connectionStateEl.classList.toggle('is-error', displayBadge === 'Connection Error');
+    connectionStateEl.classList.toggle(
+      'is-error',
+      displayBadge === 'Connection Error' || displayBadge === 'Permission Required'
+    );
     if (typeof detailText === 'string') {
       connectionDetailEl.textContent = detailText;
     }
   }
 
-  function setBreakdown(bleText, wifiText, deviceText) {
-    if (bleText !== null) bleStatusTextEl.textContent = bleText;
-    if (wifiText !== null) wifiStatusTextEl.textContent = wifiText;
-    if (deviceText !== null) deviceStatusTextEl.textContent = deviceText;
+  function setStatusBreakdown(bleText, wifiText, deviceText) {
+    if (bleText !== null) {
+      bleStatusTextEl.textContent = bleText;
+      unsavedBleTextEl.textContent = bleText;
+    }
+    if (wifiText !== null) {
+      wifiStatusTextEl.textContent = wifiText;
+      unsavedWifiTextEl.textContent = wifiText;
+    }
+    if (deviceText !== null) {
+      deviceStatusTextEl.textContent = deviceText;
+    }
+  }
+
+  function renderSavedDeviceSection() {
+    if (!savedDevice) {
+      savedDeviceBox.hidden = true;
+      unsavedBreakdown.hidden = false;
+      btnPairDevice.textContent = 'Pair Device';
+      btnForgetDevice.hidden = true;
+      btnReconnectDevice.hidden = true;
+      return;
+    }
+
+    savedDeviceBox.hidden = false;
+    unsavedBreakdown.hidden = true;
+    savedDeviceNameEl.textContent = savedDevice.deviceName || 'NexSocket_01';
+    savedDeviceIdEl.textContent = savedDevice.deviceId || '--';
+    savedDeviceAddressEl.textContent = savedDevice.lastIp || savedDevice.hostname || '--';
+    btnPairDevice.textContent = 'Pair New Device';
+    btnForgetDevice.hidden = false;
   }
 
   function setStatusMessage(text, isError) {
@@ -113,6 +155,132 @@
     setControlsDisabled(true);
   }
 
+  function applyVerifiedOnlineDevice(data) {
+    isDeviceOnline = true;
+    if (data.deviceId) {
+      savedDevice = storage.save({
+        deviceId: data.deviceId,
+        deviceName: data.deviceName || (savedDevice && savedDevice.deviceName) || 'NexSocket_01',
+        lastIp: data.ip || (savedDevice && savedDevice.lastIp) || '',
+        hostname: data.hostname || (savedDevice && savedDevice.hostname) || '',
+      });
+      renderSavedDeviceSection();
+    }
+
+    applyHardwareState({ outlet1: data.outlet1, outlet2: data.outlet2 });
+    setControlsDisabled(false);
+    btnReconnectDevice.hidden = true;
+    wifiSetupForm.hidden = true;
+    espLocalLink.hidden = true;
+    setStatusBreakdown(ble.device && ble.device.gatt && ble.device.gatt.connected ? 'Connected' : 'Optional (Wi-Fi active)', 'Connected', 'Online');
+    setConnectionBadge('Online', 'Your device is ready.');
+    setStatusMessage('', false);
+  }
+
+  async function attemptReconnection(fromUserGesture) {
+    if (!savedDevice && !api.hasTarget()) {
+      return;
+    }
+
+    setConnectionBadge('Reconnecting', 'Contacting your ESP32 over local Wi-Fi...');
+    setStatusBreakdown(null, 'Checking...', 'Offline');
+    btnReconnectDevice.disabled = true;
+
+    try {
+      var data = savedDevice
+        ? await api.probeAndVerify(savedDevice)
+        : await api.getStatus();
+      applyVerifiedOnlineDevice(data);
+    } catch (err) {
+      setOfflineState();
+      btnReconnectDevice.hidden = false;
+      var perm = await api.checkLocalNetworkPermission();
+
+      if (perm === 'denied') {
+        setStatusBreakdown(null, 'Blocked', 'Offline');
+        setConnectionBadge(
+          'Permission Required',
+          'Local Network Access is denied. Allow Local Network Access in browser site settings, then tap Reconnect Device.'
+        );
+      } else if (window.location.protocol === 'https:' && savedDevice && savedDevice.lastIp && perm === 'unsupported') {
+        setStatusBreakdown(null, 'HTTPS Blocked', 'Offline');
+        setConnectionBadge(
+          'Offline',
+          'This browser does not allow HTTPS-to-LAN requests. Open the local ESP32 page or use Chrome.'
+        );
+        espLocalLink.href = 'http://' + savedDevice.lastIp + '/';
+        espLocalLink.textContent = 'Open NexSocket (' + savedDevice.lastIp + ')';
+        espLocalLink.hidden = false;
+      } else {
+        setStatusBreakdown(null, 'Unreachable', 'Offline');
+        setConnectionBadge(
+          'Offline',
+          (err && err.message ? err.message + ' ' : '') +
+            (fromUserGesture ? 'Ensure ESP32 and phone are on the same Wi-Fi.' : 'Tap Reconnect Device to try again.')
+        );
+      }
+    } finally {
+      btnReconnectDevice.disabled = false;
+    }
+  }
+
+  async function initializeOnLoad() {
+    renderSavedDeviceSection();
+
+    if (api.hasTarget() && !savedDevice) {
+      setConnectionBadge('Checking Device', 'Checking ESP32 at ' + api.getBaseUrl() + '...');
+      await attemptReconnection(false);
+      return;
+    }
+
+    if (!savedDevice) {
+      var compat = ble.checkCompatibility();
+      setStatusBreakdown(compat.supported ? 'Not Connected' : 'Unsupported', 'Not Configured', 'Offline');
+      setConnectionBadge(
+        'No Saved Device',
+        compat.supported ? 'Pair your ESP32 to get started.' : compat.reason
+      );
+      setOfflineState();
+      return;
+    }
+
+    setConnectionBadge('Checking Device', 'Checking Local Network Access permission...');
+    var permission = await api.checkLocalNetworkPermission();
+
+    if (permission === 'granted' || permission === 'not-required') {
+      await attemptReconnection(false);
+      return;
+    }
+
+    if (permission === 'prompt') {
+      setOfflineState();
+      btnReconnectDevice.hidden = false;
+      setStatusBreakdown('Not Connected', 'Permission Needed', 'Offline');
+      setConnectionBadge(
+        'Permission Required',
+        'Local Network Access permission is needed to reach your saved ESP32. Tap Reconnect Device to allow.'
+      );
+      return;
+    }
+
+    if (permission === 'denied') {
+      setOfflineState();
+      btnReconnectDevice.hidden = false;
+      setStatusBreakdown('Not Connected', 'Blocked', 'Offline');
+      setConnectionBadge(
+        'Permission Required',
+        'Local Network Access was denied. Enable it in browser site settings, then tap Reconnect Device.'
+      );
+      return;
+    }
+
+    // Fallback when Permissions API does not expose 'local-network'
+    setOfflineState();
+    btnReconnectDevice.hidden = false;
+    setStatusBreakdown('Not Connected', 'Saved', 'Offline');
+    setConnectionBadge('Saved Device', 'Tap Reconnect Device to connect to your saved ESP32.');
+  }
+
   function handleWifiProvisioningStatus(status) {
     if (!status || !status.state) {
       return;
@@ -120,26 +288,21 @@
 
     if (status.state === 'connected' && status.ip) {
       wifiSetupForm.hidden = true;
-      btnPairDevice.hidden = true;
-      var espUrl = 'http://' + status.ip;
-      setBreakdown(null, 'Connected (' + status.ip + ')', 'Online');
+      savedDevice = storage.save({
+        deviceId: status.deviceId || (savedDevice && savedDevice.deviceId) || 'NXS-01',
+        deviceName: status.deviceName || 'NexSocket_01',
+        lastIp: status.ip,
+        hostname: status.hostname || '',
+      });
+      renderSavedDeviceSection();
 
-      if (window.location.protocol === 'https:') {
-        setConnectionBadge('Device Online', 'Wi-Fi confirmed. Open the local link below to control outlets.');
-        espLocalLink.href = espUrl + '/';
-        espLocalLink.textContent = 'Open NexSocket (' + status.ip + ')';
-        espLocalLink.hidden = false;
-        setOfflineState();
-      } else {
-        espLocalLink.hidden = true;
-        api.setBaseUrl(espUrl);
-        syncStatus();
-      }
+      api.setBaseUrl('http://' + status.ip);
+      attemptReconnection(true);
       return;
     }
 
     if (status.state === 'connecting') {
-      setBreakdown('Connected', 'Connecting...', 'Offline');
+      setStatusBreakdown('Connected', 'Connecting...', 'Offline');
       setConnectionBadge('Connecting to Wi-Fi', 'ESP32 is joining your Wi-Fi network...');
       return;
     }
@@ -148,7 +311,7 @@
       wifiSetupForm.hidden = false;
       btnWifiSubmit.disabled = false;
       btnWifiSubmit.textContent = 'Save Wi-Fi to ESP32';
-      setBreakdown('Connected', 'Failed', 'Offline');
+      setStatusBreakdown('Connected', 'Failed', 'Offline');
       setConnectionBadge(
         'Connection Error',
         status.error || 'ESP32 could not join Wi-Fi. Check SSID and password.'
@@ -159,35 +322,39 @@
     wifiSetupForm.hidden = false;
     btnWifiSubmit.disabled = false;
     btnWifiSubmit.textContent = 'Save Wi-Fi to ESP32';
-    setBreakdown('Connected', 'Not Configured', 'Offline');
+    setStatusBreakdown('Connected', 'Not Configured', 'Offline');
     setConnectionBadge('Wi-Fi Configuration', 'Enter Wi-Fi credentials for your ESP32.');
   }
 
   ble.onStateChange = function (state, detail) {
     if (state === 'Not Connected' && isDeviceOnline) {
-      setBreakdown('Closed (Wi-Fi active)', null, 'Online');
+      setStatusBreakdown('Closed (Wi-Fi active)', 'Connected', 'Online');
       return;
     }
 
     setConnectionBadge(state, detail);
     if (state === 'Searching for Device') {
-      setBreakdown('Searching...', null, null);
+      setStatusBreakdown('Searching...', null, null);
     } else if (state === 'Device Found') {
-      setBreakdown('Found', null, null);
+      setStatusBreakdown('Found', null, null);
     } else if (state === 'Bluetooth Connected') {
-      setBreakdown('Connected', null, null);
+      setStatusBreakdown('Connected', null, null);
     } else if (state === 'Pairing Cancelled') {
-      setBreakdown('Not Connected', null, isDeviceOnline ? 'Online' : 'Offline');
+      setStatusBreakdown('Not Connected', null, isDeviceOnline ? 'Online' : 'Offline');
     } else if (state === 'Connection Error') {
-      setBreakdown('Error', null, isDeviceOnline ? 'Online' : 'Offline');
+      setStatusBreakdown('Error', null, isDeviceOnline ? 'Online' : 'Offline');
     } else if (state === 'Not Connected') {
-      setBreakdown('Not Connected', null, isDeviceOnline ? 'Online' : 'Offline');
+      setStatusBreakdown('Not Connected', null, isDeviceOnline ? 'Online' : 'Offline');
     }
   };
 
   ble.onWifiStatus = function (status) {
     handleWifiProvisioningStatus(status);
   };
+
+  btnReconnectDevice.addEventListener('click', function () {
+    attemptReconnection(true);
+  });
 
   btnPairDevice.addEventListener('click', async function () {
     btnPairDevice.disabled = true;
@@ -196,10 +363,23 @@
       var initialStatus = await ble.pair();
       handleWifiProvisioningStatus(initialStatus);
     } catch (err) {
-      // State and detail are reported via ble.onStateChange.
+      // Reported via ble.onStateChange.
     } finally {
       btnPairDevice.disabled = false;
     }
+  });
+
+  btnForgetDevice.addEventListener('click', function () {
+    storage.clear();
+    savedDevice = null;
+    api.setBaseUrl('');
+    wifiSetupForm.hidden = true;
+    espLocalLink.hidden = true;
+    setOfflineState();
+    renderSavedDeviceSection();
+    setStatusBreakdown('Not Connected', 'Not Configured', 'Offline');
+    setConnectionBadge('No Saved Device', 'Saved device cleared. Pair your ESP32 to connect.');
+    setStatusMessage('', false);
   });
 
   btnTogglePassword.addEventListener('click', function () {
@@ -219,44 +399,20 @@
 
     btnWifiSubmit.disabled = true;
     btnWifiSubmit.textContent = 'Saving...';
-    setBreakdown('Connected', 'Connecting...', 'Offline');
+    setStatusBreakdown('Connected', 'Connecting...', 'Offline');
     setConnectionBadge('Connecting to Wi-Fi', 'Sending Wi-Fi credentials to ESP32...');
     try {
       await ble.sendWifiCredentials(ssid, password);
     } catch (err) {
       btnWifiSubmit.disabled = false;
       btnWifiSubmit.textContent = 'Save Wi-Fi to ESP32';
-      setBreakdown('Connected', 'Failed', 'Offline');
+      setStatusBreakdown('Connected', 'Failed', 'Offline');
       setConnectionBadge(
         'Connection Error',
         err && err.message ? err.message : 'Failed to send Wi-Fi credentials.'
       );
     }
   });
-
-  async function syncStatus() {
-    if (!api.hasTarget()) {
-      setOfflineState();
-      return;
-    }
-
-    try {
-      var hardwareState = await api.getStatus();
-      isDeviceOnline = true;
-      applyHardwareState(hardwareState);
-      setControlsDisabled(false);
-      btnPairDevice.hidden = true;
-      wifiSetupForm.hidden = true;
-      setBreakdown('Optional (Wi-Fi active)', 'Connected', 'Online');
-      setConnectionBadge('Device Online', 'Your device is ready.');
-      setStatusMessage('', false);
-    } catch (err) {
-      setOfflineState();
-      setBreakdown(null, 'Unreachable', 'Offline');
-      setConnectionBadge('Connection Error', 'Cannot reach ESP32 at ' + api.getBaseUrl());
-      setStatusMessage('Device offline. Check Wi-Fi connection.', true);
-    }
-  }
 
   async function executeAction(actionFn, activeButton) {
     if (isBusy || !isDeviceOnline) {
@@ -273,7 +429,7 @@
 
     try {
       var hardwareState = await actionFn();
-      applyHardwareState(hardwareState);
+      applyHardwareState({ outlet1: hardwareState.outlet1, outlet2: hardwareState.outlet2 });
       setStatusMessage('', false);
     } catch (err) {
       applyHardwareState(outletState);
@@ -312,16 +468,5 @@
   });
 
   applyHardwareState(outletState);
-
-  if (api.hasTarget()) {
-    syncStatus();
-  } else {
-    var compat = ble.checkCompatibility();
-    setBreakdown(compat.supported ? 'Not Connected' : 'Unsupported', 'Not Configured', 'Offline');
-    setConnectionBadge(
-      'Not Connected',
-      compat.supported ? 'Connect your ESP32 to NexSocket' : compat.reason
-    );
-    setOfflineState();
-  }
+  initializeOnLoad();
 })();

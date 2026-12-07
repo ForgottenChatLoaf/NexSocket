@@ -1,16 +1,11 @@
 /*
  * NexSocket Prototype - ESP32 30-Pin BLE Provisioning + Wi-Fi LED Controller
  *
- * Architecture:
- *   - BLE (GATT Service 12345678-1234-5678-1234-56789abcdef0):
- *       * Wi-Fi Config Char (...abcdef3, Write): {"ssid":"...","password":"..."}
- *       * Wi-Fi Status Char (...abcdef4, Read/Notify): {"state":"unconfigured|connecting|connected|failed","ip":"..."}
- *   - Wi-Fi (HTTP on port 80 + mDNS nexsocket.local):
- *       * Serves the mobile-only NexSocket web UI at GET /
- *       * GET  /api/status
- *       * POST /api/outlet/1/on, /api/outlet/1/off
- *       * POST /api/outlet/2/on, /api/outlet/2/off
- *       * POST /api/all/on, /api/all/off
+ * Persistent Identity & Connectivity:
+ *   - Generates a persistent unique Device ID (NXS-XXXX) and mDNS hostname
+ *     (nexsocket-xxxx.local) from the ESP32 eFuse MAC and stores them in NVS.
+ *   - Stores Wi-Fi SSID & password in NVS (Preferences) and auto-reconnects on boot.
+ *   - Never exposes Wi-Fi passwords in HTTP responses or Serial logs.
  *
  * Hardware (LED Testing Phase):
  *   - Board: ESP32 30-pin development board (WROOM-32, 3.3V GPIO logic)
@@ -37,7 +32,7 @@ const int PIN_LED_2 = 27;
 // ---------------------------------------------------------------------------
 // Documented NexSocket BLE Provisioning UUIDs
 // ---------------------------------------------------------------------------
-#define BLE_DEVICE_NAME       "NexSocket_01"
+#define DEFAULT_DEVICE_NAME   "NexSocket_01"
 #define SERVICE_UUID          "12345678-1234-5678-1234-56789abcdef0"
 #define WIFI_CONFIG_CHAR_UUID "12345678-1234-5678-1234-56789abcdef3"
 #define WIFI_STATUS_CHAR_UUID "12345678-1234-5678-1234-56789abcdef4"
@@ -45,21 +40,27 @@ const int PIN_LED_2 = 27;
 Preferences prefs;
 WebServer server(80);
 bool httpServerStarted = false;
+bool mdnsStarted = false;
+
+String deviceId = "";
+String deviceName = DEFAULT_DEVICE_NAME;
+String mdnsHost = "";
 
 BLECharacteristic* pWifiStatusChar = nullptr;
 bool bleClientConnected = false;
 
-// Pending Wi-Fi connection request from BLE callback (processed in loop())
 volatile bool pendingWifiConnect = false;
 String pendingSsid = "";
 String pendingPassword = "";
 
+bool hasSavedWifi = false;
 bool wifiConnecting = false;
+bool wifiWasConnected = false;
 unsigned long wifiConnectStartMs = 0;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 15000;
 
 // ---------------------------------------------------------------------------
-// Embedded Mobile-Only Web UI (served over Wi-Fi at GET /)
+// Embedded Mobile-Only Web UI (fallback hosted directly by ESP32 at GET /)
 // ---------------------------------------------------------------------------
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -137,32 +138,32 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <section class="connection-card" aria-label="Device Connection">
       <div class="connection-header">
         <span class="section-label">Device Connection</span>
-        <span id="connection-state" class="connection-badge">Device Online</span>
+        <span id="connection-state" class="connection-badge">Checking Device</span>
       </div>
       <div class="status-breakdown">
-        <div class="status-row"><span>Bluetooth</span><strong>Optional (Wi-Fi active)</strong></div>
-        <div class="status-row"><span>Wi-Fi</span><strong id="wifi-status-text">Connected</strong></div>
-        <div class="status-row"><span>Device</span><strong id="device-status-text">Online</strong></div>
+        <div class="status-row"><span>Device ID</span><strong id="device-id-text">--</strong></div>
+        <div class="status-row"><span>Wi-Fi</span><strong id="wifi-status-text">Checking...</strong></div>
+        <div class="status-row"><span>Device</span><strong id="device-status-text">Offline</strong></div>
       </div>
     </section>
     <section aria-label="Individual Outlet Controls">
       <h2 class="section-heading">Outlet Controls</h2>
       <div class="outlet-list">
         <div id="outlet-1-card" class="outlet-card">
-          <div class="outlet-card-header"><span class="outlet-name">Outlet 1</span><span id="outlet-1-badge" class="outlet-state-pill">OFF</span></div>
-          <button type="button" id="btn-outlet-1" class="control-btn outlet-toggle-btn" aria-pressed="false">Turn On</button>
+          <div class="outlet-card-header"><span class="outlet-name">Outlet 1</span><span id="outlet-1-badge" class="outlet-state-pill">UNKNOWN</span></div>
+          <button type="button" id="btn-outlet-1" class="control-btn outlet-toggle-btn" aria-pressed="false" disabled>Unavailable</button>
         </div>
         <div id="outlet-2-card" class="outlet-card">
-          <div class="outlet-card-header"><span class="outlet-name">Outlet 2</span><span id="outlet-2-badge" class="outlet-state-pill">OFF</span></div>
-          <button type="button" id="btn-outlet-2" class="control-btn outlet-toggle-btn" aria-pressed="false">Turn On</button>
+          <div class="outlet-card-header"><span class="outlet-name">Outlet 2</span><span id="outlet-2-badge" class="outlet-state-pill">UNKNOWN</span></div>
+          <button type="button" id="btn-outlet-2" class="control-btn outlet-toggle-btn" aria-pressed="false" disabled>Unavailable</button>
         </div>
       </div>
     </section>
     <section class="global-section" aria-label="Global Controls">
       <h2 class="section-heading">Global Controls</h2>
       <div class="global-group">
-        <button type="button" id="btn-all-on" class="control-btn global-on">Turn All On</button>
-        <button type="button" id="btn-all-off" class="control-btn global-off">Turn All Off</button>
+        <button type="button" id="btn-all-on" class="control-btn global-on" disabled>Turn All On</button>
+        <button type="button" id="btn-all-off" class="control-btn global-off" disabled>Turn All Off</button>
       </div>
     </section>
     <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
@@ -172,16 +173,21 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       var c1 = document.getElementById('outlet-1-card'), b1 = document.getElementById('outlet-1-badge'), btn1 = document.getElementById('btn-outlet-1');
       var c2 = document.getElementById('outlet-2-card'), b2 = document.getElementById('outlet-2-badge'), btn2 = document.getElementById('btn-outlet-2');
       var btnAllOn = document.getElementById('btn-all-on'), btnAllOff = document.getElementById('btn-all-off');
-      var connState = document.getElementById('connection-state'), devText = document.getElementById('device-status-text'), statusEl = document.getElementById('status-message');
-      var buttons = [btn1, btn2, btnAllOn, btnAllOff], state = { outlet1: false, outlet2: false }, busy = false;
+      var connState = document.getElementById('connection-state'), devIdText = document.getElementById('device-id-text');
+      var wifiText = document.getElementById('wifi-status-text'), devText = document.getElementById('device-status-text'), statusEl = document.getElementById('status-message');
+      var buttons = [btn1, btn2, btnAllOn, btnAllOff], state = { outlet1: null, outlet2: null }, busy = false;
       function setMsg(t, err) { statusEl.textContent = t; statusEl.classList.toggle('is-error', Boolean(err)); }
       function setDisabled(d) { for (var i = 0; i < buttons.length; i++) buttons[i].disabled = d; }
-      function renderCard(c, b, btn, on, pending) {
-        c.classList.toggle('is-on', on); b.textContent = on ? 'ON' : 'OFF';
-        btn.setAttribute('aria-pressed', on ? 'true' : 'false'); btn.textContent = pending || (on ? 'Turn Off' : 'Turn On');
+      function renderCard(c, b, btn, val, pending) {
+        var unk = (val === null);
+        c.classList.toggle('is-on', val === true);
+        b.textContent = unk ? 'UNKNOWN' : (val ? 'ON' : 'OFF');
+        btn.setAttribute('aria-pressed', val === true ? 'true' : 'false');
+        btn.textContent = unk ? 'Unavailable' : (pending || (val ? 'Turn Off' : 'Turn On'));
       }
       function applyState(next) {
         state.outlet1 = next.outlet1; state.outlet2 = next.outlet2;
+        if (next.deviceId) devIdText.textContent = next.deviceId;
         renderCard(c1, b1, btn1, state.outlet1); renderCard(c2, b2, btn2, state.outlet2);
       }
       async function run(method, path, activeBtn) {
@@ -193,14 +199,17 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           var res = await fetch(path, { method: method, headers: { Accept: 'application/json' } });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           applyState(await res.json());
-          connState.textContent = 'Device Online'; connState.classList.remove('is-error'); devText.textContent = 'Online'; setMsg('', false);
+          connState.textContent = 'Online'; connState.classList.remove('is-error');
+          wifiText.textContent = 'Connected'; devText.textContent = 'Online'; setMsg('', false);
         } catch (e) {
-          applyState(state); connState.textContent = 'Connection Error'; connState.classList.add('is-error'); devText.textContent = 'Offline';
+          applyState({ outlet1: null, outlet2: null });
+          connState.textContent = 'Offline'; connState.classList.add('is-error');
+          wifiText.textContent = 'Disconnected'; devText.textContent = 'Offline';
           setMsg('Command failed: ' + (e && e.message ? e.message : 'Network error'), true);
-        } finally { busy = false; setDisabled(false); }
+        } finally { busy = false; if (state.outlet1 !== null) setDisabled(false); }
       }
-      btn1.addEventListener('click', function () { run('POST', state.outlet1 ? '/api/outlet/1/off' : '/api/outlet/1/on', btn1); });
-      btn2.addEventListener('click', function () { run('POST', state.outlet2 ? '/api/outlet/2/off' : '/api/outlet/2/on', btn2); });
+      btn1.addEventListener('click', function () { if (state.outlet1 !== null) run('POST', state.outlet1 ? '/api/outlet/1/off' : '/api/outlet/1/on', btn1); });
+      btn2.addEventListener('click', function () { if (state.outlet2 !== null) run('POST', state.outlet2 ? '/api/outlet/2/off' : '/api/outlet/2/on', btn2); });
       btnAllOn.addEventListener('click', function () { run('POST', '/api/all/on', btnAllOn); });
       btnAllOff.addEventListener('click', function () { run('POST', '/api/all/off', btnAllOff); });
       run('GET', '/api/status');
@@ -211,16 +220,73 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Persistent Identity & JSON Helpers
 // ---------------------------------------------------------------------------
+void initDeviceIdentity() {
+  prefs.begin("nexsocket", false);
+  deviceId = prefs.getString("deviceId", "");
+  deviceName = prefs.getString("deviceName", DEFAULT_DEVICE_NAME);
+  mdnsHost = prefs.getString("mdnsHost", "");
+
+  if (deviceId.length() == 0 || mdnsHost.length() == 0) {
+    uint64_t chipMac = ESP.getEfuseMac();
+    uint16_t suffix = (uint16_t)((chipMac >> 32) ^ (chipMac & 0xFFFF));
+    char idBuf[16];
+    snprintf(idBuf, sizeof(idBuf), "NXS-%04X", suffix);
+    char hostBuf[24];
+    snprintf(hostBuf, sizeof(hostBuf), "nexsocket-%04x", suffix);
+
+    deviceId = String(idBuf);
+    mdnsHost = String(hostBuf);
+    deviceName = DEFAULT_DEVICE_NAME;
+
+    prefs.putString("deviceId", deviceId);
+    prefs.putString("deviceName", deviceName);
+    prefs.putString("mdnsHost", mdnsHost);
+  }
+  prefs.end();
+
+  Serial.printf("[Identity] ID=%s Name=%s Host=%s.local\n",
+                deviceId.c_str(), deviceName.c_str(), mdnsHost.c_str());
+}
+
 String extractJsonField(const String& json, const String& key) {
   String pattern = "\"" + key + "\":\"";
   int start = json.indexOf(pattern);
   if (start < 0) return "";
   start += pattern.length();
-  int end = json.indexOf("\"", start);
-  if (end < 0) return "";
-  return json.substring(start, end);
+
+  String result = "";
+  bool escaped = false;
+  for (int i = start; i < (int)json.length(); i++) {
+    char c = json.charAt(i);
+    if (escaped) {
+      result += c;
+      escaped = false;
+    } else if (c == '\\') {
+      escaped = true;
+    } else if (c == '"') {
+      return result;
+    } else {
+      result += c;
+    }
+  }
+  return "";
+}
+
+String buildBleStatusJson(const String& state, const String& ip = "", const String& errMsg = "") {
+  String json = "{\"state\":\"" + state + "\"";
+  json += ",\"deviceId\":\"" + deviceId + "\"";
+  json += ",\"deviceName\":\"" + deviceName + "\"";
+  json += ",\"hostname\":\"" + mdnsHost + ".local\"";
+  if (ip.length() > 0) {
+    json += ",\"ip\":\"" + ip + "\"";
+  }
+  if (errMsg.length() > 0) {
+    json += ",\"error\":\"" + errMsg + "\"";
+  }
+  json += "}";
+  return json;
 }
 
 void updateBleWifiStatus(const String& jsonPayload) {
@@ -231,8 +297,22 @@ void updateBleWifiStatus(const String& jsonPayload) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Trusted Origin CORS (Vercel HTTPS, localhost dev, or same-origin)
+// ---------------------------------------------------------------------------
+bool isTrustedOrigin(const String& origin) {
+  if (origin.length() == 0) return false;
+  if (origin.startsWith("https://") && origin.endsWith(".vercel.app")) return true;
+  if (origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1")) return true;
+  return false;
+}
+
 void sendCorsHeaders() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  String origin = server.header("Origin");
+  if (isTrustedOrigin(origin)) {
+    server.sendHeader("Access-Control-Allow-Origin", origin);
+    server.sendHeader("Vary", "Origin");
+  }
   server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   server.sendHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
 }
@@ -240,8 +320,18 @@ void sendCorsHeaders() {
 void sendStatusJson() {
   bool outlet1On = (digitalRead(PIN_LED_1) == HIGH);
   bool outlet2On = (digitalRead(PIN_LED_2) == HIGH);
-  String json = "{\"outlet1\":" + String(outlet1On ? "true" : "false") +
-                ",\"outlet2\":" + String(outlet2On ? "true" : "false") + "}";
+  String ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
+
+  String json = "{";
+  json += "\"deviceId\":\"" + deviceId + "\",";
+  json += "\"deviceName\":\"" + deviceName + "\",";
+  json += "\"hostname\":\"" + mdnsHost + ".local\",";
+  json += "\"ip\":\"" + ip + "\",";
+  json += "\"wifiConnected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"outlet1\":" + String(outlet1On ? "true" : "false") + ",";
+  json += "\"outlet2\":" + String(outlet2On ? "true" : "false");
+  json += "}";
+
   sendCorsHeaders();
   server.send(200, "application/json", json);
 }
@@ -252,11 +342,18 @@ void handleOptions() {
 }
 
 void startHttpServer() {
+  if (!mdnsStarted) {
+    if (MDNS.begin(mdnsHost.c_str())) {
+      mdnsStarted = true;
+      MDNS.addService("http", "tcp", 80);
+      Serial.printf("[mDNS] http://%s.local\n", mdnsHost.c_str());
+    }
+  }
+
   if (httpServerStarted) return;
 
-  if (MDNS.begin("nexsocket")) {
-    Serial.println("[mDNS] http://nexsocket.local");
-  }
+  const char* headerKeys[] = { "Origin" };
+  server.collectHeaders(headerKeys, 1);
 
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", INDEX_HTML); });
   server.on("/api/status", HTTP_GET, sendStatusJson);
@@ -287,12 +384,17 @@ void startHttpServer() {
 
 void beginWifiConnect(const String& ssid, const String& password) {
   WiFi.mode(WIFI_STA);
-  WiFi.disconnect();
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.disconnect(false);
   WiFi.begin(ssid.c_str(), password.c_str());
+
+  hasSavedWifi = true;
   wifiConnecting = true;
+  wifiWasConnected = false;
   wifiConnectStartMs = millis();
-  updateBleWifiStatus("{\"state\":\"connecting\"}");
-  Serial.printf("[WiFi] Connecting to %s...\n", ssid.c_str());
+  updateBleWifiStatus(buildBleStatusJson("connecting"));
+  Serial.printf("[WiFi] Connecting to network %s...\n", ssid.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -316,7 +418,7 @@ class WifiConfigCallbacks : public BLECharacteristicCallbacks {
     String ssid = extractJsonField(raw, "ssid");
     String pass = extractJsonField(raw, "password");
     if (ssid.length() == 0) {
-      updateBleWifiStatus("{\"state\":\"failed\",\"error\":\"Missing SSID\"}");
+      updateBleWifiStatus(buildBleStatusJson("failed", "", "Missing SSID"));
       return;
     }
     pendingSsid = ssid;
@@ -334,8 +436,11 @@ void setup() {
   digitalWrite(PIN_LED_1, LOW);
   digitalWrite(PIN_LED_2, LOW);
 
-  // Initialize BLE GATT provisioning server.
-  BLEDevice::init(BLE_DEVICE_NAME);
+  initDeviceIdentity();
+
+  // Initialize BLE GATT provisioning server with larger MTU for JSON payloads.
+  BLEDevice::init(deviceName.c_str());
+  BLEDevice::setMTU(185);
   BLEServer* pServer = BLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
 
@@ -351,16 +456,16 @@ void setup() {
     BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
   );
   pWifiStatusChar->addDescriptor(new BLE2902());
-  updateBleWifiStatus("{\"state\":\"unconfigured\"}");
+  updateBleWifiStatus(buildBleStatusJson("unconfigured"));
 
   pService->start();
   BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(SERVICE_UUID);
   pAdvertising->setScanResponse(true);
   BLEDevice::startAdvertising();
-  Serial.println("[BLE] Advertising as " BLE_DEVICE_NAME);
+  Serial.printf("[BLE] Advertising as %s\n", deviceName.c_str());
 
-  // Attempt Wi-Fi connection if credentials were previously saved.
+  // Attempt Wi-Fi connection if credentials were previously saved in NVS.
   prefs.begin("nexsocket", true);
   String savedSsid = prefs.getString("ssid", "");
   String savedPass = prefs.getString("pass", "");
@@ -381,17 +486,32 @@ void loop() {
     beginWifiConnect(pendingSsid, pendingPassword);
   }
 
+  wl_status_t st = WiFi.status();
+
   if (wifiConnecting) {
-    if (WiFi.status() == WL_CONNECTED) {
+    if (st == WL_CONNECTED) {
       wifiConnecting = false;
+      wifiWasConnected = true;
       String ip = WiFi.localIP().toString();
       Serial.printf("[WiFi] Connected! IP: %s\n", ip.c_str());
-      updateBleWifiStatus("{\"state\":\"connected\",\"ip\":\"" + ip + "\"}");
+      updateBleWifiStatus(buildBleStatusJson("connected", ip));
       startHttpServer();
     } else if (millis() - wifiConnectStartMs > WIFI_CONNECT_TIMEOUT_MS) {
       wifiConnecting = false;
       Serial.println("[WiFi] Connection timed out.");
-      updateBleWifiStatus("{\"state\":\"failed\",\"error\":\"Wi-Fi connection timed out\"}");
+      updateBleWifiStatus(buildBleStatusJson("failed", "", "Wi-Fi connection timed out"));
+    }
+  } else if (hasSavedWifi) {
+    if (st == WL_CONNECTED && !wifiWasConnected) {
+      wifiWasConnected = true;
+      String ip = WiFi.localIP().toString();
+      Serial.printf("[WiFi] Reconnected! IP: %s\n", ip.c_str());
+      updateBleWifiStatus(buildBleStatusJson("connected", ip));
+      startHttpServer();
+    } else if (st != WL_CONNECTED && wifiWasConnected) {
+      wifiWasConnected = false;
+      Serial.println("[WiFi] Connection lost; auto-reconnect active.");
+      updateBleWifiStatus(buildBleStatusJson("connecting"));
     }
   }
 
